@@ -255,6 +255,7 @@ fn glifo(c: char) -> [&'static str; 7] {
         '.' => ["00000","00000","00000","00000","00000","01100","01100"],
         '/' => ["00001","00001","00010","00100","01000","10000","10000"],
         '>' => ["10000","01000","00100","00010","00100","01000","10000"],
+        '<' => ["00001","00010","00100","01000","00100","00010","00001"],
         _ => ["00000","00000","00000","00000","00000","00000","00000"],
         },
     }
@@ -707,6 +708,15 @@ fn dibujar_texto_i(buffer: &mut [u32], x: i32, y: i32, escala: usize, color: u32
     }
 }
 // ---- Dibujo por estilo de tema (XP, cristal, dark, calculadora) ----
+// Texto legible sobre un fondo de acento: negro si el acento es claro
+// (Dark/Cristal tienen acento blanco), blanco si es oscuro.
+fn texto_sobre(fondo: u32) -> u32 {
+    let lum = 0.299 * ((fondo >> 16) & 0xff) as f32
+        + 0.587 * ((fondo >> 8) & 0xff) as f32
+        + 0.114 * (fondo & 0xff) as f32;
+    if lum > 140.0 { 0x111111 } else { 0xffffff }
+}
+
 fn mezclar_color(a: u32, b: u32, t: f32) -> u32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u32, y: u32| (x as f32 + (y as f32 - x as f32) * t) as u32;
@@ -4690,13 +4700,14 @@ fn main() {
             let elegidas = descarga_marcadas.iter().filter(|m| **m).count();
             let consola_actual = consolas.get(seleccion)
                 .map(|c| c.nombre.to_uppercase()).unwrap_or_default();
-            dibujar_texto_i(&mut buffer, 310, 156, 2, tema().acento, &format!(
+            dibujar_texto_i(&mut buffer, 310, 172, 2, tema().acento, &format!(
                 "{} {} - {}",
                 elegidas,
                 if ingles { "OF 5 CHOSEN" } else { "DE 5 ELEGIDAS" },
                 if descarga_todas {
                     if ingles { "ALL CONSOLES".to_string() } else { "TODAS LAS CONSOLAS".to_string() }
                 } else { consola_actual.clone() }));
+            rectangulo_i(&mut buffer, 310, 190, 680, 2, tema().borde_inactivo);
             let items: [(&str, &str); 5] = if ingles {
                 [("BOX COVERS", "BOX ART FOR YOUR GAMES"), ("MISSING COVERS", "HACKS AND RARE GAMES"),
                  ("GAME DATA", "YEAR GENRE DEVELOPER PLAYERS"), ("TITLES", "CLEAN TITLE LISTS"),
@@ -4707,9 +4718,9 @@ fn main() {
                  ("TRUCOS", "CODIGOS POR JUEGO")]
             };
             for (i, (nombre, desc)) in items.iter().enumerate() {
-                let y = 186 + i as i32 * 50;
+                let y = 202 + i as i32 * 48;
                 if i == descarga_sel {
-                    rectangulo_i(&mut buffer, 280, y - 8, 720, 46, tema().fila_seleccion);
+                    rectangulo_i(&mut buffer, 280, y - 7, 720, 44, tema().fila_seleccion);
                 }
                 // Casilla con borde completo y X si esta marcada
                 rectangulo_i(&mut buffer, 310, y, 30, 30, tema().cuerpo);
@@ -4721,16 +4732,28 @@ fn main() {
                     dibujar_texto_i(&mut buffer, 318, y + 4, 3, tema().acento, "X");
                 }
                 dibujar_texto_i(&mut buffer, 365, y, 3, tema().texto_ventana, nombre);
-                dibujar_texto_i(&mut buffer, 365, y + 26, 2, tema().acento, desc);
-                dibujar_texto_i(&mut buffer, 920, y + 4, 3,
-                    if descarga_marcadas[i] { tema().acento } else { tema().texto_ventana },
-                    if descarga_marcadas[i] {
-                        if ingles { "YES" } else { "SI" }
-                    } else { "NO" });
+                dibujar_texto_i(&mut buffer, 365, y + 25, 2, mezclar_color(tema().texto_ventana, tema().cuerpo, 0.35), desc);
+                let chip_x = 852;
+                if descarga_marcadas[i] {
+                    rectangulo_i(&mut buffer, chip_x, y, 84, 30, tema().acento);
+                } else {
+                    rectangulo_i(&mut buffer, chip_x, y, 84, 30, tema().cuerpo);
+                    rectangulo_i(&mut buffer, chip_x, y, 84, 3, tema().borde_inactivo);
+                    rectangulo_i(&mut buffer, chip_x, y + 27, 84, 3, tema().borde_inactivo);
+                    rectangulo_i(&mut buffer, chip_x, y, 3, 30, tema().borde_inactivo);
+                    rectangulo_i(&mut buffer, chip_x + 81, y, 3, 30, tema().borde_inactivo);
+                }
+                let chip_texto = if descarga_marcadas[i] {
+                    if ingles { "YES" } else { "SI" }
+                } else { "NO" };
+                dibujar_texto_i(&mut buffer,
+                    chip_x + (84 - chip_texto.len() as i32 * 18) / 2, y + 4, 3,
+                    if descarga_marcadas[i] { texto_sobre(tema().acento) } else { tema().texto_ventana },
+                    chip_texto);
             }
-            let y5 = 186 + 5 * 50;
+            let y5 = 202 + 5 * 48;
             if descarga_sel == 5 {
-                rectangulo_i(&mut buffer, 280, y5 - 8, 720, 46, tema().fila_seleccion);
+                rectangulo_i(&mut buffer, 280, y5 - 7, 720, 44, tema().fila_seleccion);
             }
             let alcance = if descarga_todas {
                 if ingles { "SCOPE: < ALL CONSOLES >".to_string() } else { "ALCANCE: < TODAS LAS CONSOLAS >".to_string() }
@@ -4739,16 +4762,24 @@ fn main() {
             } else {
                 format!("ALCANCE: < SOLO {} >", consola_actual)
             };
-            dibujar_texto_i(&mut buffer, 310, y5 + 4, 3, tema().texto_ventana, &alcance);
-            let y6 = 186 + 6 * 50;
+            let escala_alcance = if alcance.len() > 38 { 2 } else { 3 };
+            dibujar_texto_i(&mut buffer, 310, y5 + if escala_alcance == 2 { 7 } else { 4 },
+                escala_alcance, tema().texto_ventana, &alcance);
+            let y6 = 202 + 6 * 48;
             let estado = descarga_estado.lock().map(|e| e.clone()).unwrap_or_default();
             let descargando = estado.starts_with("DESCARGANDO");
-            if descarga_sel == 6 && elegidas > 0 && !descargando {
-                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().acento);
+            let boton_activo = descarga_sel == 6 && elegidas > 0 && !descargando;
+            if boton_activo {
+                rectangulo_i(&mut buffer, 280, y6 - 7, 720, 44, tema().acento);
             } else if descarga_sel == 6 {
-                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().fila_seleccion);
+                rectangulo_i(&mut buffer, 280, y6 - 7, 720, 44, tema().fila_seleccion);
             }
-            dibujar_texto_i(&mut buffer, 310, y6 + 4, 3, tema().texto_ventana, &(
+            let color_boton = if boton_activo {
+                texto_sobre(tema().acento)
+            } else {
+                tema().texto_ventana
+            };
+            dibujar_texto_i(&mut buffer, 310, y6 + 4, 3, color_boton, &(
                 if descargando {
                     if ingles { "DOWNLOADING... PLEASE WAIT".to_string() } else { "DESCARGANDO... ESPERA".to_string() }
                 } else if elegidas == 0 {
@@ -4760,16 +4791,16 @@ fn main() {
                 }));
             if !estado.is_empty() {
                 for (i, linea) in envolver_texto(&estado, 58).iter().take(2).enumerate() {
-                    dibujar_texto_i(&mut buffer, 310, y6 + 42 + i as i32 * 20, 2, tema().acento, linea);
+                    dibujar_texto_i(&mut buffer, 310, y6 + 40 + i as i32 * 20, 2, tema().acento, linea);
                 }
             }
             // Barra de progreso de la descarga en curso/terminada
             let (hechos, total) = descarga_progreso.lock().map(|pr| *pr).unwrap_or((0, 0));
             if total > 0 {
                 let ancho = 680i32;
-                rectangulo_i(&mut buffer, 310, y6 + 86, ancho, 12, tema().cuerpo);
-                rectangulo_i(&mut buffer, 310, y6 + 86, ancho * hechos as i32 / total as i32, 12, tema().acento);
-                dibujar_texto_i(&mut buffer, 310 + ancho + 12, y6 + 84, 2, tema().acento,
+                rectangulo_i(&mut buffer, 310, y6 + 84, ancho, 12, tema().cuerpo);
+                rectangulo_i(&mut buffer, 310, y6 + 84, ancho * hechos as i32 / total as i32, 12, tema().acento);
+                dibujar_texto_i(&mut buffer, 310 + ancho + 12, y6 + 82, 2, tema().acento,
                     &format!("{}/{}", hechos, total));
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER MARK  A ALL  N NONE  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER MARCAR  A TODO  N NADA  BORRAR VOLVER" });
