@@ -103,6 +103,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let banda2 = exp(-pow((uv.y - 0.30 - onda * 1.4) * 9.0, 2.0));
     color += vec3<f32>(0.55, 0.20, 0.95) * banda2 * 0.22;
 
+    // GPU ORIGINAL (relleno = 1): planeta cobre 2D con anillo, tal
+    // como era el primer tema GPU antes del raymarching.
+    if (u.relleno > 0.5) {
+        let centro = vec2<f32>(0.80 * aspecto, 0.24);
+        let pp = vec2<f32>(uv.x * aspecto, uv.y);
+        let dist = length(pp - centro);
+        let planeta = smoothstep(0.105, 0.098, dist);
+        let luz = clamp(0.55 + (centro.x - pp.x) * 4.0, 0.12, 1.0);
+        color = mix(color, vec3<f32>(0.95, 0.42, 0.10) * luz, planeta * 0.92);
+        let anillo_y = (pp.y - centro.y) * 3.4;
+        let anillo = exp(-pow((length(vec2<f32>(pp.x - centro.x, anillo_y)) - 0.175) * 42.0, 2.0));
+        color += vec3<f32>(1.0, 0.62, 0.25) * anillo * (1.0 - planeta) * 0.75;
+    } else
     // Planeta 3D real: raymarching SDF con luz, fresnel y un rebote
     // de reflexion hacia la nebulosa (ray tracing de un bounce).
     // Solo se marcha en la zona del planeta para no gastar GPU.
@@ -148,7 +161,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         color += vec3<f32>(1.0, 0.45, 0.12) * halo * 0.16;
     }
 
-    // Particulas: 3 capas de polvo estelar en movimiento
+    // Particulas: 3 capas de polvo estelar en movimiento (solo GPU nuevo)
+    if (u.relleno < 0.5) {
     for (var capa = 0; capa < 3; capa++) {
         let escala = 42.0 + f32(capa) * 38.0;
         let velocidad = 0.012 + f32(capa) * 0.010;
@@ -161,6 +175,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let brillo = smoothstep(0.09, 0.0, d_particula)
             * step(0.86, hash(celda_p + 91.0));
         color += vec3<f32>(0.75, 0.95, 1.0) * brillo * (0.25 + f32(capa) * 0.22);
+    }
     }
 
     // Estrellas con parpadeo
@@ -186,10 +201,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     color += (hash(uv * 913.0 + fract(u.tiempo) * 17.0) - 0.5) * 0.035;
 
     // Postproceso: aberracion cromatica radial + contraste filmico
-    let radio = length(uv - vec2<f32>(0.5));
-    color.r *= 1.0 + radio * 0.16;
-    color.b *= 1.0 + radio * 0.22;
-    color = color * color * (3.0 - 2.0 * color);
+    // (solo GPU nuevo; el original no lo tenia)
+    if (u.relleno < 0.5) {
+        let radio = length(uv - vec2<f32>(0.5));
+        color.r *= 1.0 + radio * 0.16;
+        color.b *= 1.0 + radio * 0.22;
+        color = color * color * (3.0 - 2.0 * color);
+    }
     let rgb = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0;
     pixeles[id.y * u32(u.ancho) + id.x] =
         (u32(rgb.r) << 16u) | (u32(rgb.g) << 8u) | u32(rgb.b);
@@ -206,6 +224,7 @@ struct FondoGpu {
     descarga: wgpu::Buffer,
     ultimo: Vec<u32>,
     contador: u64,
+    clasico: bool,
 }
 
 static GPU: OnceLock<Mutex<Option<FondoGpu>>> = OnceLock::new();
@@ -311,15 +330,17 @@ fn crear() -> Option<FondoGpu> {
         descarga,
         ultimo: vec![0; (ANCHO_GPU * ALTO_GPU) as usize],
         contador: 0,
+        clasico: false,
     })
 }
 
 impl FondoGpu {
-    fn renderizar(&mut self, tiempo: f32) {
+    fn renderizar(&mut self, tiempo: f32, clasico: bool) {
         let mut datos = [0u8; 16];
         datos[0..4].copy_from_slice(&tiempo.to_le_bytes());
         datos[4..8].copy_from_slice(&(ANCHO_GPU as f32).to_le_bytes());
         datos[8..12].copy_from_slice(&(ALTO_GPU as f32).to_le_bytes());
+        datos[12..16].copy_from_slice(&(if clasico { 1.0f32 } else { 0.0 }).to_le_bytes());
         self.queue.write_buffer(&self.uniforme, 0, &datos);
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -350,14 +371,15 @@ impl FondoGpu {
 
 /// Dibuja el fondo shader en el buffer 1280x720. Devuelve false si no
 /// hay GPU usable (el llamador pone el fondo de CPU).
-pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32) -> bool {
+pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32, clasico: bool) -> bool {
     let celda = GPU.get_or_init(|| Mutex::new(crear()));
     let Ok(mut guardia) = celda.lock() else { return false };
     let Some(gpu) = guardia.as_mut() else { return false };
     gpu.contador += 1;
     // Fondo a 30 fps: suficiente para nebulosa/aurora y no frena la UI
-    if gpu.contador % 2 == 1 || gpu.ultimo.iter().all(|p| *p == 0) {
-        gpu.renderizar(tiempo);
+    if gpu.contador % 2 == 1 || gpu.clasico != clasico || gpu.ultimo.iter().all(|p| *p == 0) {
+        gpu.clasico = clasico;
+        gpu.renderizar(tiempo, clasico);
     }
     let escala_x = ANCHO_GPU as usize;
     for y in 0..alto {

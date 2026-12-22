@@ -18,7 +18,7 @@ Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlaySt
 
 ## Características
 
-- Carrusel vintage con arte pixel de cada consola y 10 temas (tecla `T`,
+- Carrusel vintage con arte pixel de cada consola y 11 temas (tecla `T`,
   o `T` + flechas para cambiar al instante).
 - Sección **Favoritos** a la izquierda del carrusel, con los juegos
   marcados de cualquier consola (Ctrl+F o Y del mando en el
@@ -81,5 +81,5 @@ sin ellos, esa consola avisa y vuelve al selector.
 GPL-3.0-or-later para el código de Óxido (ver `LICENSE`). Los núcleos
 externos conservan la licencia de cada proyecto.
 
-- Tema **GPU SHADERS**: compute shader WGSL con wgpu (Vulkan/DX12/Metal), nebulosa procedural, planeta 3D por raymarching con reflexion, particulas y postproceso; sin GPU usa fondo procedural de CPU.
+- Temas **GPU ORIGINAL** (el primer GPU, planeta 2D) y **GPU SHADERS**: compute shader WGSL con wgpu (Vulkan/DX12/Metal), nebulosa procedural, planeta 3D por raymarching con reflexion, particulas y postproceso; sin GPU usa fondo procedural de CPU.
 - **Trucos (C en juego)**: menu para activar/desactivar cada truco uno por uno; la eleccion se guarda por juego y se reaplica sola al abrirlo.
