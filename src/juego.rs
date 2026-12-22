@@ -563,6 +563,9 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
                 if let Some(frecuencia) = frecuencia_valida(av.timing.sample_rate) {
                     sonido::cambiar_frecuencia_nucleo(frecuencia);
                 }
+                if let Some(fps) = fps_valido(av.timing.fps) {
+                    *FPS_NUCLEO.lock().unwrap() = fps;
+                }
             }
             true
         }
@@ -1521,6 +1524,15 @@ fn extraer_zip_si_aplica(
     destino
 }
 
+// FPS declarado por el nucleo (retro_get_system_av_info y
+// SET_SYSTEM_AV_INFO): marca el ritmo del bucle, PAL 50 y 59.94
+// incluidos. Sin dato valido, 60.
+static FPS_NUCLEO: Mutex<f64> = Mutex::new(60.0);
+
+fn fps_valido(fps: f64) -> Option<f64> {
+    (fps.is_finite() && (1.0..=240.0).contains(&fps)).then_some(fps)
+}
+
 pub struct Juego {
     _libreria: Library,
     _dependencias: Vec<Library>,
@@ -1752,6 +1764,7 @@ impl Juego {
                 );
             }
             // Frecuencia de sonido del nucleo; si no la reporta, 44100.
+            *FPS_NUCLEO.lock().unwrap() = 60.0;
             let mut frecuencia_nucleo = 44100;
             if let Ok(get_av) = libreria.get::<unsafe extern "C" fn(*mut RetroSystemAvInfo)>(
                 b"retro_get_system_av_info\0",
@@ -1769,6 +1782,9 @@ impl Juego {
                 (*get_av)(&mut av);
                 if let Some(frecuencia) = frecuencia_valida(av.timing.sample_rate) {
                     frecuencia_nucleo = frecuencia;
+                }
+                if let Some(fps) = fps_valido(av.timing.fps) {
+                    *FPS_NUCLEO.lock().unwrap() = fps;
                 }
                 println!("Nucleo: {:.2} fps, sonido a {} Hz", av.timing.fps, frecuencia_nucleo);
             }
@@ -1794,6 +1810,10 @@ impl Juego {
                 snapshot_rtc,
             })
         }
+    }
+
+    pub fn fps(&self) -> f64 {
+        *FPS_NUCLEO.lock().unwrap()
     }
 
     pub fn correr_frame(&self) {

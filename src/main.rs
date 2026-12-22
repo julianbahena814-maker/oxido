@@ -1724,6 +1724,8 @@ fn main() {
     let mut jugando: Option<juego::Juego> = None;
     let mut ultimo_autoguardado = std::time::Instant::now();
     let mut velocidad: u32 = 1;
+    // Ritmo segun fps del nucleo: proximo instante de correr frame.
+    let mut proximo_frame = std::time::Instant::now();
     let mut juego_actual_nombre = String::new();
     let mut trucos_activos = false;
     let mut enter_listo = true;
@@ -2055,6 +2057,7 @@ fn main() {
                             menu_ranuras = None;
                             confirmar_reemplazo = false;
                             mando_listo = false;
+                            proximo_frame = std::time::Instant::now();
                             jugando = Some(juego_cargado);
                         }
                         None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
@@ -2075,6 +2078,7 @@ fn main() {
                 ayuda_en_juego = !ayuda_en_juego;
             }
             if ayuda_en_juego {
+                ventana.set_target_fps(60);
                 dibujar_fondo(&mut buffer, tiempo);
                 if let Some(c) = consolas.get(seleccion) {
                     dibujar_instrucciones(&mut buffer, &c.nombre, ingles, &mandos);
@@ -2091,6 +2095,7 @@ fn main() {
             }
             // Menu de ranuras (5 guardar / 8 cargar): pausa el juego.
             if let Some(guardar) = menu_ranuras {
+                ventana.set_target_fps(60);
                 let mut accion: Option<usize> = None;
                 if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
                     ranura_sel = (ranura_sel + 1) % RANURAS;
@@ -2267,8 +2272,23 @@ fn main() {
                     println!("Trucos desactivados");
                 }
             }
+            // Ritmo del nucleo (PAL 50, 59.94...), no 60 fijos: se
+            // duerme hasta el proximo frame y la ventana no limita
+            // (target 0); en menus/pausa vuelve a 60. x2/x3 corren
+            // varios frames por periodo, sin saltos de reloj.
+            ventana.set_target_fps(0);
+            let periodo = std::time::Duration::from_secs_f64(1.0 / juego_actual.fps());
+            let ahora = std::time::Instant::now();
+            if proximo_frame > ahora {
+                std::thread::sleep(proximo_frame - ahora);
+            }
             for _ in 0..velocidad {
                 juego_actual.correr_frame();
+            }
+            proximo_frame += periodo;
+            if proximo_frame < std::time::Instant::now() - periodo {
+                // Muy atras (pausa, carga): no recuperar de golpe.
+                proximo_frame = std::time::Instant::now() + periodo;
             }
             // Autoguardado interno cada 10 s: si la app se cierra de golpe,
             // el .srm no se pierde (tambien se escribe al salir con ESC).
@@ -2325,6 +2345,7 @@ fn main() {
             }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             if ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.menu {
+                ventana.set_target_fps(60);
                 jugando = None;
                 *juego::BOTONES.lock().unwrap() = [[false; 16]; 4];
                 *juego::EJES.lock().unwrap() = [[[0; 2]; 2]; 4];
