@@ -1,10 +1,13 @@
-// Fondo del tema GPU SHADERS: compute shader WGSL real con wgpu
+// Fondo del tema PLANETA: compute shader WGSL real con wgpu
 // (Vulkan en Linux, DX12 en Windows, Metal en macOS). Se renderiza a
 // media resolucion (640x360) y se escala al buffer 1280x720 de minifb;
 // la interfaz (tarjetas, textos) se sigue dibujando en CPU encima.
+// El render corre en un hilo aparte: la interfaz nunca espera a la
+// GPU ni a la descarga del frame, asi el carrusel no se traba.
 // Si no hay GPU compatible, dibujar() devuelve false y el tema usa el
 // fondo procedural de CPU: la app nunca se cae por esto.
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
+use std::time::Duration;
 
 pub const ANCHO_GPU: u32 = 640;
 pub const ALTO_GPU: u32 = 360;
@@ -20,8 +23,10 @@ struct Uniformes {
 @group(0) @binding(1) var<storage, read_write> pixeles: array<u32>;
 
 fn hash(p: vec2<f32>) -> f32 {
-    let h = dot(p, vec2<f32>(127.1, 311.7));
-    return fract(sin(h) * 43758.5453123);
+    // Hash sin seno: mucho mas barato en GPU integrada, mismo aspecto
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, vec3<f32>(p3.y, p3.z, p3.x) + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 fn ruido(p: vec2<f32>) -> f32 {
     let i = floor(p);
@@ -36,7 +41,7 @@ fn fbm(p0: vec2<f32>) -> f32 {
     var p = p0;
     var valor = 0.0;
     var amplitud = 0.55;
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 4; i++) {
         valor += amplitud * ruido(p);
         p = p * 2.03 + vec2<f32>(17.3, 9.1);
         amplitud *= 0.52;
@@ -97,13 +102,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var color = paleta(nebulosa * 0.88 + length(q) * 0.16);
 
     // Aurora: bandas de luz onduladas arriba
-    let onda = sin((uv.x * 5.0 + u.tiempo * 0.35) + fbm(p * 1.6) * 6.0) * 0.06;
+    let onda = sin((uv.x * 5.0 + u.tiempo * 0.35) + q.x * 6.0) * 0.06;
     let banda = exp(-pow((uv.y - 0.20 - onda) * 7.0, 2.0));
     color += vec3<f32>(0.05, 0.85, 0.55) * banda * 0.35;
     let banda2 = exp(-pow((uv.y - 0.30 - onda * 1.4) * 9.0, 2.0));
     color += vec3<f32>(0.55, 0.20, 0.95) * banda2 * 0.22;
 
-    // GPU ORIGINAL (relleno = 1): planeta cobre 2D con anillo, tal
+    // PLANETA CLASICO (relleno = 1): planeta cobre 2D con anillo, tal
     // como era el primer tema GPU antes del raymarching.
     if (u.relleno > 0.5) {
         let centro = vec2<f32>(0.80 * aspecto, 0.24);
@@ -128,10 +133,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         var distancia = 0.0;
         var material = -1.0;
         var punto = origen;
-        for (var paso = 0; paso < 56; paso++) {
+        for (var paso = 0; paso < 42; paso++) {
             punto = origen + direccion * distancia;
             let golpe = sdf_escena(punto, u.tiempo);
-            if (golpe.x < 0.0012) { material = golpe.y; break; }
+            if (golpe.x < 0.002) { material = golpe.y; break; }
             distancia += golpe.x * 0.92;
             if (distancia > 7.0) { break; }
         }
@@ -145,14 +150,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             var base = vec3<f32>(0.92, 0.40, 0.10);
             if (material > 0.5) { base = vec3<f32>(1.0, 0.72, 0.34); }
             // Textura procedural sobre la superficie 3D
-            let textura = fbm(punto.xy * 4.0 + punto.z * 2.0);
+            let textura = ruido(punto.xy * 4.0 + punto.z * 2.0) * 0.65
+                + ruido(punto.xy * 9.0 - punto.z * 3.0) * 0.35;
             base *= 0.72 + textura * 0.55;
             var sombreado = base * (0.10 + difusa * 0.95)
                 + vec3<f32>(1.0, 0.85, 0.65) * especular * 0.85
                 + vec3<f32>(0.10, 0.85, 0.80) * fresnel * 0.55;
             // Rebote: el rayo reflejado muestrea la nebulosa
             let reflejo_dir = reflect(-vista, normal);
-            let reflejo = paleta(fbm(reflejo_dir.xy * 2.4 + u.tiempo * 0.03) * 1.1);
+            let reflejo = paleta(ruido(reflejo_dir.xy * 2.4 + u.tiempo * 0.03) * 1.1);
             sombreado += reflejo * (0.16 + fresnel * 0.55);
             color = sombreado;
         }
@@ -223,11 +229,8 @@ struct FondoGpu {
     salida: wgpu::Buffer,
     descarga: wgpu::Buffer,
     ultimo: Vec<u32>,
-    contador: u64,
-    clasico: bool,
 }
 
-static GPU: OnceLock<Mutex<Option<FondoGpu>>> = OnceLock::new();
 
 fn crear() -> Option<FondoGpu> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -329,8 +332,6 @@ fn crear() -> Option<FondoGpu> {
         salida,
         descarga,
         ultimo: vec![0; (ANCHO_GPU * ALTO_GPU) as usize],
-        contador: 0,
-        clasico: false,
     })
 }
 
@@ -361,34 +362,103 @@ impl FondoGpu {
             return;
         }
         if let Ok(mapeado) = slice.get_mapped_range() {
-            for (i, trozo) in mapeado.chunks_exact(4).enumerate() {
-                self.ultimo[i] = u32::from_le_bytes([trozo[0], trozo[1], trozo[2], trozo[3]]);
+            for (dst, trozo) in self.ultimo.iter_mut().zip(mapeado.chunks_exact(4)) {
+                *dst = u32::from_le_bytes([trozo[0], trozo[1], trozo[2], trozo[3]]);
             }
         }
         self.descarga.unmap();
     }
 }
 
-/// Dibuja el fondo shader en el buffer 1280x720. Devuelve false si no
-/// hay GPU usable (el llamador pone el fondo de CPU).
-pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32, clasico: bool) -> bool {
-    let celda = GPU.get_or_init(|| Mutex::new(crear()));
-    let Ok(mut guardia) = celda.lock() else { return false };
-    let Some(gpu) = guardia.as_mut() else { return false };
-    gpu.contador += 1;
-    // Fondo a 30 fps: suficiente para nebulosa/aurora y no frena la UI
-    if gpu.contador % 2 == 1 || gpu.clasico != clasico || gpu.ultimo.iter().all(|p| *p == 0) {
-        gpu.clasico = clasico;
+// Estado compartido entre la interfaz y el hilo que renderiza.
+struct Compartido {
+    pedido: Mutex<(f32, bool)>, // (tiempo, clasico) que pide la UI
+    ultimo: RwLock<Option<Vec<u32>>>, // frame GPU mas reciente
+    fallido: Mutex<bool>,       // sin GPU usable: fondo CPU
+}
+
+static COMPARTIDO: OnceLock<Compartido> = OnceLock::new();
+static HILO: OnceLock<()> = OnceLock::new();
+
+fn compartido() -> &'static Compartido {
+    COMPARTIDO.get_or_init(|| Compartido {
+        pedido: Mutex::new((0.0, false)),
+        ultimo: RwLock::new(None),
+        fallido: Mutex::new(false),
+    })
+}
+
+// Hilo de fondo: renderiza a 30 fps maximo y solo cuando la UI pide
+// un tiempo nuevo (si el tema no esta en pantalla, no gasta GPU).
+// La espera de la GPU y la descarga del frame pasan aqui, nunca en
+// el hilo de la interfaz.
+fn hilo_gpu() {
+    let Some(mut gpu) = crear() else {
+        *compartido().fallido.lock().unwrap() = true;
+        return;
+    };
+    let mut ultimo_tiempo = f32::NEG_INFINITY;
+    let mut ultimo_clasico: Option<bool> = None;
+    loop {
+        let (tiempo, clasico) = *compartido().pedido.lock().unwrap();
+        let toca = ultimo_clasico != Some(clasico)
+            || tiempo < ultimo_tiempo
+            || tiempo - ultimo_tiempo >= 1.0 / 30.0;
+        if !toca {
+            std::thread::sleep(Duration::from_millis(4));
+            continue;
+        }
         gpu.renderizar(tiempo, clasico);
+        ultimo_tiempo = tiempo;
+        ultimo_clasico = Some(clasico);
+        // Publicar sin copiar: se intercambia el frame nuevo por el
+        // viejo, que se reusa como buffer del siguiente render.
+        let mut guardia = compartido().ultimo.write().unwrap();
+        match &mut *guardia {
+            Some(frame) => std::mem::swap(&mut gpu.ultimo, frame),
+            None => {
+                *guardia = Some(std::mem::take(&mut gpu.ultimo));
+                gpu.ultimo = vec![0; (ANCHO_GPU * ALTO_GPU) as usize];
+            }
+        }
     }
-    let escala_x = ANCHO_GPU as usize;
-    for y in 0..alto {
-        let sy = y * ALTO_GPU as usize / alto.max(1);
-        for x in 0..ancho {
-            let sx = x * escala_x / ancho.max(1);
-            buffer[y * ancho + x] = gpu.ultimo[sy * escala_x + sx];
+}
+
+/// Dibuja el fondo shader en el buffer 1280x720 usando el frame mas
+/// reciente del hilo GPU. Devuelve false si aun no hay frame o no hay
+/// GPU usable (el llamador pone el fondo de CPU). Nunca bloquea.
+pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32, clasico: bool) -> bool {
+    let comp = compartido();
+    if *comp.fallido.lock().unwrap() {
+        return false;
+    }
+    *comp.pedido.lock().unwrap() = (tiempo, clasico);
+    HILO.get_or_init(|| {
+        std::thread::spawn(hilo_gpu);
+    });
+    let guardia = comp.ultimo.read().unwrap();
+    let Some(frame) = &*guardia else { return false };
+    let (gw, gh) = (ANCHO_GPU as usize, ALTO_GPU as usize);
+    if ancho == gw * 2 && alto == gh * 2 && buffer.len() >= ancho * alto {
+        // Escalado x2 exacto sin divisiones: cada pixel se duplica y
+        // cada fila se copia a la siguiente.
+        for sy in 0..gh {
+            let src = &frame[sy * gw..(sy + 1) * gw];
+            let (fila0, fila1) = buffer[sy * 2 * ancho..(sy * 2 + 2) * ancho]
+                .split_at_mut(ancho);
+            for (dst, &px) in fila0.chunks_exact_mut(2).zip(src) {
+                dst[0] = px;
+                dst[1] = px;
+            }
+            fila1.copy_from_slice(fila0);
+        }
+    } else {
+        for y in 0..alto {
+            let sy = y * gh / alto.max(1);
+            for x in 0..ancho {
+                buffer[y * ancho + x] = frame[sy * gw + x * gw / ancho.max(1)];
+            }
         }
     }
     true
 }
-

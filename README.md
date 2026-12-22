@@ -97,7 +97,7 @@ sin ellos, esa consola avisa y vuelve al selector.
 GPL-3.0-or-later para el código de Óxido (ver `LICENSE`). Los núcleos
 externos conservan la licencia de cada proyecto.
 
-- Temas **GPU ORIGINAL** (el primer GPU, planeta 2D) y **GPU SHADERS**: compute shader WGSL con wgpu (Vulkan/DX12/Metal), nebulosa procedural, planeta 3D por raymarching con reflexion, particulas y postproceso; sin GPU usa fondo procedural de CPU.
+- Temas **PLANETA CLASICO** (planeta 2D) y **PLANETA**: compute shader WGSL con wgpu (Vulkan/DX12/Metal), nebulosa procedural, planeta 3D por raymarching con reflexion, particulas y postproceso; sin GPU usa fondo procedural de CPU.
 - **Trucos (C en juego)**: menu para activar/desactivar cada truco uno por uno; la eleccion se guarda por juego y se reaplica sola al abrirlo.
 
 ## Opciones por núcleo, nube y logros

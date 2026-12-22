@@ -86,7 +86,7 @@ struct Tema {
 
 const TEMAS: [Tema; 11] = [
     Tema { // Vintage pastel cafes/amarillos/rojos (el de siempre)
-        estilo: Estilo::Normal, id: "vintage", nombre_es: "VINTAGE PASTEL", nombre_en: "VINTAGE PASTEL",
+        estilo: Estilo::Normal, id: "vintage", nombre_es: "PASTEL", nombre_en: "PASTEL",
         fondo: 0xf2e3c6, rejilla: 0xe6d3ae, texto: 0x333a44, acento: 0xc0392b,
         borde: 0x2b2118, borde_inactivo: 0x8a7a66, cuerpo: 0xfff6e0,
         cuerpo_inactivo: 0xf7ead0, barra: 0xf2a007, barra_inactiva: 0xd97b4f,
@@ -94,7 +94,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0x2b2118, barra_tareas: 0xd8c8a8, fila_seleccion: 0xf2a007,
     },
     Tema { // Oscuro nocturno
-        estilo: Estilo::Normal, id: "oscuro", nombre_es: "OSCURO NOCTURNO", nombre_en: "DARK NIGHT",
+        estilo: Estilo::Normal, id: "oscuro", nombre_es: "OSCURO", nombre_en: "DARK",
         fondo: 0x141824, rejilla: 0x1e2436, texto: 0xe8e4d8, acento: 0xf2a007,
         borde: 0x0a0c12, borde_inactivo: 0x3a4258, cuerpo: 0x232a3d,
         cuerpo_inactivo: 0x1b2130, barra: 0x3a4a7a, barra_inactiva: 0x2a3350,
@@ -110,7 +110,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0x081820, barra_tareas: 0x346856, fila_seleccion: 0x88c070,
     },
     Tema { // Vaporwave
-        estilo: Estilo::Normal, id: "vaporwave", nombre_es: "VAPORWAVE", nombre_en: "VAPORWAVE",
+        estilo: Estilo::Normal, id: "vaporwave", nombre_es: "NEON ROSA", nombre_en: "PINK NEON",
         fondo: 0x2a1a4a, rejilla: 0x3d2a6a, texto: 0xf8e8ff, acento: 0xff71ce,
         borde: 0x12082b, borde_inactivo: 0x5a3d8a, cuerpo: 0x3d2a6a,
         cuerpo_inactivo: 0x33245c, barra: 0xff71ce, barra_inactiva: 0xb967ff,
@@ -118,7 +118,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0xf8e8ff, barra_tareas: 0x241243, fila_seleccion: 0xb967ff,
     },
     Tema { // Claro minimalista
-        estilo: Estilo::Normal, id: "claro", nombre_es: "CLARO MINIMALISTA", nombre_en: "LIGHT MINIMAL",
+        estilo: Estilo::Normal, id: "claro", nombre_es: "CLARO", nombre_en: "LIGHT",
         fondo: 0xf7f7f5, rejilla: 0xe8e8e4, texto: 0x222222, acento: 0x2563eb,
         borde: 0xd4d4d0, borde_inactivo: 0xe0e0dc, cuerpo: 0xffffff,
         cuerpo_inactivo: 0xf2f2f0, barra: 0xe8e8e4, barra_inactiva: 0xdededa,
@@ -134,7 +134,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0x1a1a1a, barra_tareas: 0x245edb, fila_seleccion: 0x316ac5,
     },
     Tema { // Cristal / blur tipo iPhone
-        estilo: Estilo::Cristal, id: "cristal", nombre_es: "CRISTAL BLUR", nombre_en: "GLASS BLUR",
+        estilo: Estilo::Cristal, id: "cristal", nombre_es: "CRISTAL", nombre_en: "GLASS",
         fondo: 0x8fb8e8, rejilla: 0xffffff, texto: 0xffffff, acento: 0xffffff,
         borde: 0xffffff, borde_inactivo: 0xd8e8f8, cuerpo: 0xf4f8ff,
         cuerpo_inactivo: 0xe8f0fa, barra: 0xffffff, barra_inactiva: 0xe8f0fa,
@@ -142,7 +142,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0x1c2a3a, barra_tareas: 0xdfeaf6, fila_seleccion: 0xbfe0ff,
     },
     Tema { // Cybersigilism: negro con picos cromados plateados
-        estilo: Estilo::Dark, id: "darkfantasy", nombre_es: "CYBERSIGILISM EMO", nombre_en: "CYBERSIGILISM EMO",
+        estilo: Estilo::Dark, id: "darkfantasy", nombre_es: "NEGRO EMO", nombre_en: "BLACK EMO",
         fondo: 0x000000, rejilla: 0x0a0a0a, texto: 0xffffff, acento: 0xe8e8e8,
         borde: 0xd9d9d9, borde_inactivo: 0x777777, cuerpo: 0x2e2e2e,
         cuerpo_inactivo: 0x212121, barra: 0x161616, barra_inactiva: 0x161616,
@@ -150,7 +150,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0xffffff, barra_tareas: 0x000000, fila_seleccion: 0x454545,
     },
     Tema { // Ultra Oxido: cristal oscuro, cobre brillante, app premium
-        estilo: Estilo::Ultra, id: "ultra", nombre_es: "ULTRA OXIDO", nombre_en: "ULTRA OXIDO",
+        estilo: Estilo::Ultra, id: "ultra", nombre_es: "OXIDO", nombre_en: "OXIDO",
         fondo: 0x070b16, rejilla: 0x16233d, texto: 0xffffff, acento: 0xff7a1a,
         borde: 0xff9a3d, borde_inactivo: 0x33415e, cuerpo: 0x121c30,
         cuerpo_inactivo: 0x0c1424, barra: 0xff7a1a, barra_inactiva: 0x263650,
@@ -158,7 +158,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0xf2f5ff, barra_tareas: 0x0a101f, fila_seleccion: 0x263650,
     },
     Tema { // GPU Original: el primer GPU, planeta cobre 2D sin postproceso
-        estilo: Estilo::GpuClasico, id: "gpu-original", nombre_es: "GPU ORIGINAL", nombre_en: "GPU ORIGINAL",
+        estilo: Estilo::GpuClasico, id: "gpu-original", nombre_es: "PLANETA CLASICO", nombre_en: "CLASSIC PLANET",
         fondo: 0x050914, rejilla: 0x12303a, texto: 0xffffff, acento: 0x00e5c7,
         borde: 0x00e5c7, borde_inactivo: 0x1d3a4a, cuerpo: 0x0b1626,
         cuerpo_inactivo: 0x081120, barra: 0x00b8a9, barra_inactiva: 0x14384a,
@@ -166,7 +166,7 @@ const TEMAS: [Tema; 11] = [
         texto_ventana: 0xeafcff, barra_tareas: 0x050b14, fila_seleccion: 0x14384a,
     },
     Tema { // GPU Shaders: nebulosa/aurora/planeta en compute shader wgpu
-        estilo: Estilo::Gpu, id: "gpu", nombre_es: "GPU SHADERS", nombre_en: "GPU SHADERS",
+        estilo: Estilo::Gpu, id: "gpu", nombre_es: "PLANETA", nombre_en: "PLANET",
         fondo: 0x050914, rejilla: 0x12303a, texto: 0xffffff, acento: 0x00e5c7,
         borde: 0x00e5c7, borde_inactivo: 0x1d3a4a, cuerpo: 0x0b1626,
         cuerpo_inactivo: 0x081120, barra: 0x00b8a9, barra_inactiva: 0x14384a,
@@ -679,12 +679,12 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
 }
 
 fn rectangulo_i(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, color: u32) {
-    for y in y0..y0 + h {
-        for x in x0..x0 + w {
-            if x >= 0 && y >= 0 && (x as usize) < ANCHO && (y as usize) < ALTO {
-                buffer[y as usize * ANCHO + x as usize] = color;
-            }
-        }
+    let (xa, xb) = (x0.max(0), (x0 + w).min(ANCHO as i32));
+    let (ya, yb) = (y0.max(0), (y0 + h).min(ALTO as i32));
+    if xa >= xb || ya >= yb { return; }
+    for y in ya..yb {
+        buffer[y as usize * ANCHO + xa as usize..y as usize * ANCHO + xb as usize]
+            .fill(color);
     }
 }
 
@@ -734,12 +734,23 @@ fn pixel(buffer: &mut [u32], x: i32, y: i32, color: u32) {
 fn pixel_alpha(buffer: &mut [u32], x: i32, y: i32, color: u32, alfa: u32) {
     if x >= 0 && y >= 0 && (x as usize) < ANCHO && (y as usize) < ALTO {
         let i = y as usize * ANCHO + x as usize;
-        buffer[i] = mezclar_color(buffer[i], color, alfa as f32 / 255.0);
+        let a = alfa.min(255);
+        if a >= 255 { buffer[i] = color; return; }
+        let fondo = buffer[i];
+        let inv = 255 - a;
+        // >>8 en vez de /255: misma mezcla a ojo, sin divisiones
+        let r = (((fondo >> 16) & 0xff) * inv + ((color >> 16) & 0xff) * a + 128) >> 8;
+        let g = (((fondo >> 8) & 0xff) * inv + ((color >> 8) & 0xff) * a + 128) >> 8;
+        let b = ((fondo & 0xff) * inv + (color & 0xff) * a + 128) >> 8;
+        buffer[i] = (r << 16) | (g << 8) | b;
     }
 }
 
 fn rect_alpha(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, color: u32, alfa: u32) {
-    for y in y0..y0 + h { for x in x0..x0 + w { pixel_alpha(buffer, x, y, color, alfa); } }
+    if alfa >= 255 { rectangulo_i(buffer, x0, y0, w, h, color); return; }
+    let (xa, xb) = (x0.max(0), (x0 + w).min(ANCHO as i32));
+    let (ya, yb) = (y0.max(0), (y0 + h).min(ALTO as i32));
+    for y in ya..yb { for x in xa..xb { pixel_alpha(buffer, x, y, color, alfa); } }
 }
 
 fn degradado_v(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, arriba: u32, abajo: u32) {
@@ -791,37 +802,86 @@ fn cobertura_redondeado(px: i32, py: i32, x: i32, y: i32, w: i32, h: i32, r: i32
     (0.5 - distancia_redondeado(px, py, x, y, w, h, r)).clamp(0.0, 1.0)
 }
 fn rect_redondeado(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i32, color: u32, alfa: u32) {
-    for yy in y..y + h { for xx in x..x + w {
-        let cobertura = cobertura_redondeado(xx, yy, x, y, w, h, r);
-        if cobertura > 0.0 {
-            let a = (alfa as f32 * cobertura).round() as u32;
-            if a >= 255 { pixel(buffer, xx, yy, color); } else if a > 0 { pixel_alpha(buffer, xx, yy, color, a); }
+    rect_redondeado_hueco(buffer, x, y, w, h, r, color, alfa, None);
+}
+fn rect_redondeado_hueco(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i32,
+                         color: u32, alfa: u32, hueco: Option<(i32, i32, i32, i32)>) {
+    if w <= 0 || h <= 0 || alfa == 0 { return; }
+    let r = r.clamp(0, (w / 2).min(h / 2));
+    // Cruz interior con cobertura 1: filas centrales a todo ancho y
+    // franjas superior/inferior entre esquinas.
+    let zonas = [
+        (x, y + r, w, h - 2 * r),
+        (x + r, y, w - 2 * r, r),
+        (x + r, y + h - r, w - 2 * r, r),
+    ];
+    for (zx, zy, zw, zh) in zonas {
+        if zw <= 0 || zh <= 0 { continue; }
+        match hueco {
+            None => rect_alpha(buffer, zx, zy, zw, zh, color, alfa),
+            Some((hx, hy, hw, hh)) => {
+                // Rellenar la zona menos el hueco, por franjas.
+                rect_alpha(buffer, zx, zy, zw, (hy - zy).clamp(0, zh), color, alfa);
+                let bajo = (hy + hh).max(zy);
+                rect_alpha(buffer, zx, bajo, zw, (zy + zh - bajo).max(0), color, alfa);
+                let (my, mh) = (zy.max(hy), (zy + zh).min(hy + hh) - zy.max(hy));
+                if mh > 0 {
+                    rect_alpha(buffer, zx, my, (hx - zx).clamp(0, zw), mh, color, alfa);
+                    let der = (hx + hw).max(zx);
+                    rect_alpha(buffer, der, my, (zx + zw - der).max(0), mh, color, alfa);
+                }
+            }
         }
-    }}
+    }
+    // Esquinas: unico sitio con antialias de verdad.
+    for (cx, cy) in [(x, y), (x + w - r, y), (x, y + h - r), (x + w - r, y + h - r)] {
+        for yy in cy..cy + r { for xx in cx..cx + r {
+            if let Some((hx, hy, hw, hh)) = hueco {
+                if xx >= hx && xx < hx + hw && yy >= hy && yy < hy + hh { continue; }
+            }
+            let cobertura = cobertura_redondeado(xx, yy, x, y, w, h, r);
+            if cobertura > 0.0 {
+                let a = (alfa as f32 * cobertura).round() as u32;
+                if a > 0 { pixel_alpha(buffer, xx, yy, color, a); }
+            }
+        }}
+    }
 }
 fn degradado_redondeado(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i32, arriba: u32, abajo: u32) {
+    if w <= 0 || h <= 0 { return; }
+    let r = r.clamp(0, (w / 2).min(h / 2));
     for dy in 0..h {
         let c = mezclar_color(arriba, abajo, dy as f32 / h.max(1) as f32);
-        for xx in x..x + w {
-            let cobertura = cobertura_redondeado(xx, y + dy, x, y, w, h, r);
-            if cobertura >= 1.0 { pixel(buffer, xx, y + dy, c); }
-            else if cobertura > 0.0 { pixel_alpha(buffer, xx, y + dy, c, (cobertura * 255.0).round() as u32); }
+        if dy >= r && dy < h - r {
+            rectangulo_i(buffer, x, y + dy, w, 1, c);
+        } else {
+            rectangulo_i(buffer, x + r, y + dy, w - 2 * r, 1, c);
+            for xx in (x..x + r).chain(x + w - r..x + w) {
+                let cobertura = cobertura_redondeado(xx, y + dy, x, y, w, h, r);
+                if cobertura >= 1.0 { pixel(buffer, xx, y + dy, c); }
+                else if cobertura > 0.0 {
+                    pixel_alpha(buffer, xx, y + dy, c, (cobertura * 255.0).round() as u32);
+                }
+            }
         }
     }
 }
 fn panel_ultra(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, activa: bool) {
-    rect_redondeado(buffer, x + 5, y + 10, w, h, 22, 0x000000, if activa { 120 } else { 80 });
+    rect_redondeado_hueco(buffer, x + 5, y + 10, w, h, 22, 0x000000,
+        if activa { 120 } else { 80 }, Some((x, y, w, h)));
     if activa {
         // Glow redondeado y suave: muchas capas finas que se apagan,
         // sin el borde cuadrado/escalonado de pocas capas fuertes.
         for g in 1..=10 {
             let alfa = (26.0 * (1.0 - g as f32 / 11.0).powi(2)).round() as u32;
             if alfa > 0 {
-                rect_redondeado(buffer, x - g, y - g, w + g * 2, h + g * 2, 22 + g, 0xff7a1a, alfa);
+                rect_redondeado_hueco(buffer, x - g, y - g, w + g * 2, h + g * 2,
+                    22 + g, 0xff7a1a, alfa, Some((x, y, w, h)));
             }
         }
     }
-    rect_redondeado(buffer, x, y, w, h, 22, if activa { 0xff9a3d } else { 0x33415e }, 255);
+    rect_redondeado_hueco(buffer, x, y, w, h, 22,
+        if activa { 0xff9a3d } else { 0x33415e }, 255, Some((x + 2, y + 2, w - 4, h - 4)));
     degradado_redondeado(buffer, x + 2, y + 2, w - 4, h - 4, 20,
         if activa { 0x1d2c4a } else { 0x111b2e },
         if activa { 0x0a1120 } else { 0x080e1a });
@@ -1356,21 +1416,34 @@ fn dibujar_imagen(buffer: &mut [u32], img: &Imagen, cx: i32, cy: i32, tamano: i3
             }
         }
     }
+    // Columna fuente de cada dx, calculada una vez (antes era una
+    // division flotante por pixel y por tarjeta).
+    let columnas: Vec<u32> = (0..dw)
+        .map(|dx| (rx0 + (dx as f32 / escala) as u32).min(img.ancho - 1))
+        .collect();
     for dy in 0..dh {
-        for dx in 0..dw {
-            let sx = rx0 + (dx as f32 / escala) as u32;
-            let sy = ry0 + (dy as f32 / escala) as u32;
-            let i = ((sy.min(img.alto - 1) * img.ancho + sx.min(img.ancho - 1)) * 4) as usize;
-            let (r, g, b, a) = (img.pixeles[i] as u32, img.pixeles[i+1] as u32, img.pixeles[i+2] as u32, img.pixeles[i+3] as u32);
+        let y = y0 + dy;
+        if y < 0 || y as usize >= ALTO { continue; }
+        let sy = (ry0 + (dy as f32 / escala) as u32).min(img.alto - 1);
+        let fila_src = (sy * img.ancho * 4) as usize;
+        let fila_dst = y as usize * ANCHO;
+        for (dx, &sx) in columnas.iter().enumerate() {
+            let x = x0 + dx as i32;
+            if x < 0 || x as usize >= ANCHO { continue; }
+            let i = fila_src + (sx * 4) as usize;
+            let a = img.pixeles[i + 3] as u32;
             if a < 16 { continue; }
-            let x = x0 + dx; let y = y0 + dy;
-            if x < 0 || y < 0 || x as usize >= ANCHO || y as usize >= ALTO { continue; }
-            let fondo = buffer[y as usize * ANCHO + x as usize];
-            let mezclar = |frente: u32, atras: u32| (frente * a + atras * (255 - a)) / 255;
-            let rr = mezclar(r, (fondo >> 16) & 0xff);
-            let gg = mezclar(g, (fondo >> 8) & 0xff);
-            let bb = mezclar(b, fondo & 0xff);
-            buffer[y as usize * ANCHO + x as usize] = (rr << 16) | (gg << 8) | bb;
+            let (r, g, b) = (img.pixeles[i] as u32, img.pixeles[i + 1] as u32,
+                             img.pixeles[i + 2] as u32);
+            if a >= 255 {
+                buffer[fila_dst + x as usize] = (r << 16) | (g << 8) | b;
+            } else {
+                let fondo = buffer[fila_dst + x as usize];
+                let mezclar = |frente: u32, atras: u32| (frente * a + atras * (255 - a) + 128) >> 8;
+                buffer[fila_dst + x as usize] = (mezclar(r, (fondo >> 16) & 0xff) << 16)
+                    | (mezclar(g, (fondo >> 8) & 0xff) << 8)
+                    | mezclar(b, fondo & 0xff);
+            }
         }
     }
 }
@@ -4935,7 +5008,7 @@ fn main() {
         let ultra = matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico);
         if ultra {
             rect_redondeado(&mut buffer, 452, 34, 150, 34, 17, 0xff7a1a, 235);
-            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, match tema().estilo { Estilo::Gpu => "GPU", Estilo::GpuClasico => "GPU ORIGINAL", _ => "ULTRA" });
+            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, match tema().estilo { Estilo::Gpu => "PLANETA", Estilo::GpuClasico => "CLASICO", _ => "OXIDO" });
             for dx in 118..760 {
                 let c = mezclar_color(0xff7a1a, 0xff3d7e, (dx - 118) as f32 / 642.0);
                 pixel_alpha(&mut buffer, dx, 132, c, 170);
@@ -5003,10 +5076,16 @@ fn main() {
                     // Anillo: cobertura de la tarjeta crecida menos la
                     // de la tarjeta, pixel a pixel con antialias.
                     for yy in y - grosor - 1..y + h + grosor + 1 {
-                        for xx in x - grosor - 1..x + w + grosor + 1 {
-                            // Interior seguro: ahi el anillo es cero.
-                            if xx >= x + 4 && xx < x + w - 4
-                                && yy >= y + 4 && yy < y + h - 4 { continue; }
+                        // Solo la banda del borde: en filas centrales
+                        // el interior tiene anillo cero y se salta.
+                        let rangos: [(i32, i32); 2] =
+                            if yy >= y + 4 && yy < y + h - 4 {
+                                [(x - grosor - 1, x + 4), (x + w - 4, x + w + grosor + 1)]
+                            } else {
+                                [(x - grosor - 1, x + w + grosor + 1), (0, 0)]
+                            };
+                        for (xa, xb) in rangos {
+                        for xx in xa..xb {
                             let fuera = cobertura_redondeado(
                                 xx, yy, x - grosor, y - grosor,
                                 w + grosor * 2, h + grosor * 2, radio + grosor);
@@ -5019,6 +5098,7 @@ fn main() {
                                 pixel_alpha(&mut buffer, xx, yy, tema().acento,
                                     (a as f32 * anillo).round() as u32);
                             }
+                        }
                         }
                     }
                 }
