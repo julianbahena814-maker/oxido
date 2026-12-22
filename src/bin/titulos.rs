@@ -4,7 +4,9 @@
 fn main() {
     std::fs::create_dir_all("titulos").ok();
     let consolas = ["gameboy", "gba", "nes", "snes", "genesis", "n64", "psx", "psp"];
+    let filtro = std::env::args().nth(1);
     for consola in consolas {
+        if let Some(f) = &filtro { if f != consola { continue; } }
         let ruta = format!("juegos/{consola}");
         let Ok(entradas) = std::fs::read_dir(&ruta) else { continue };
         let mut titulos: Vec<String> = entradas

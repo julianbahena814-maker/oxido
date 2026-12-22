@@ -377,8 +377,31 @@ fn cargar_consolas() -> Vec<Consola> {
             });
         }
     }
+    // Orden elegido por el usuario (menu O): config orden=gameboy,nes,...
+    // Favoritos siempre primero; las no listadas quedan al final.
+    if let Ok(texto) = std::fs::read_to_string(rutas::en_datos("config.txt")) {
+        for linea in texto.lines() {
+            if let Some((clave, valor)) = linea.split_once('=') {
+                if clave.trim() == "orden" {
+                    let orden: Vec<&str> = valor.split(',').map(|v| v.trim()).collect();
+                    let pos = |c: &Consola| {
+                        let corto = c.carpeta.trim_start_matches("juegos/");
+                        orden.iter().position(|o| *o == corto).unwrap_or(usize::MAX)
+                    };
+                    lista[2..].sort_by_key(|c| pos(c));
+                }
+            }
+        }
+    }
     lista
 }
+
+fn guardar_orden_consolas(consolas: &[Consola]) {
+    let orden: Vec<&str> = consolas.iter().skip(2)
+        .map(|c| c.carpeta.trim_start_matches("juegos/")).collect();
+    guardar_clave_config("orden", &orden.join(","));
+}
+
 
 
 
@@ -458,14 +481,14 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 16] = if ingles {
+    let app: [(&str, &str); 18] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS MENU", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
          ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
          ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "T"),
          ("SEARCH ALL CONSOLES", "/"), ("SCREENSHOT", "9"),
-         ("VOLUME / MUTE", "- + M")]
+         ("VOLUME / MUTE", "- + M"), ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
@@ -474,10 +497,10 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
          ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "T"),
          ("BUSCAR EN TODAS", "/"), ("CAPTURA DE PANTALLA", "9"),
-         ("VOLUMEN / SILENCIO", "- + M")]
+         ("VOLUMEN / SILENCIO", "- + M"), ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 228 + i as i32 * 22;
+        let y = 222 + i as i32 * 20;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -1082,7 +1105,7 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
     }
     dibujar_texto_i(buffer, 36, y0 + 16, 2, start_fg, "START");
     // Cada accion en su cajita separada: [TECLA] Etiqueta.
-    let claves = ["T", "I", "0", "ENTER", "ESC", "TAB", "BORRAR", "BACKSPACE", "FLECHAS", "ARROWS", "CTRL+F", "CTRL+T"];
+    let claves = ["T", "I", "O", "D", "R", "0", "ENTER", "ESC", "TAB", "BORRAR", "BACKSPACE", "FLECHAS", "ARROWS", "CTRL+F", "CTRL+T"];
     let mut x = 148;
     for segmento in texto.split("  ").map(|s| s.trim()).filter(|s| !s.is_empty()) {
         let (clave, etiqueta) = match segmento.split_once(' ') {
@@ -2243,7 +2266,7 @@ fn main() {
         }
         return;
     }
-    let consolas = cargar_consolas();
+    let mut consolas = cargar_consolas();
     if consolas.is_empty() {
         println!(
             "No se encontraron nucleos .{EXTENSION_NUCLEO} en {}",
@@ -2324,6 +2347,14 @@ fn main() {
     poner_tema(leer_tema_config());
     juego::sonido::poner_volumen(leer_volumen_config());
     let mut en_temas = false;
+    let mut en_orden = false;
+    let mut orden_sel: usize = 2;
+    let mut orden_agarrada = false;
+    let mut en_descargas = false;
+    let mut descarga_sel: usize = 0;
+    let mut descarga_marcadas = [true, false, false, false, false];
+    let mut descarga_todas = true;
+    let descarga_estado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let mut tema_sel = indice_tema_actual();
     let mut tema_previo = indice_tema_actual();
     let _t_con_flecha = false; // FIXME: Eliminar en refactor futura.
@@ -2343,7 +2374,7 @@ fn main() {
     // Como enter_listo pero para el mando: el A/Start que lanzo el
     // juego no debe entrar como pulsacion dentro del juego.
     let mut mando_listo = true;
-    while ventana.is_open() && (en_juegos || en_temas || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
+    while ventana.is_open() && (en_juegos || en_temas || en_orden || en_descargas || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
         let nav = mandos.actualizar();
         if !mandos.jugadores[0].botones[mando::A]
             && !mandos.jugadores[0].botones[mando::START]
@@ -2472,6 +2503,120 @@ fn main() {
             tema_sel = indice_tema_actual();
             tema_previo = indice_tema_actual();
         }
+        // Menu ORDEN (O): acomodar consolas del carrusel a gusto.
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none()
+            && ventana.is_key_pressed(Key::O, KeyRepeat::No)
+        {
+            en_orden = true;
+            orden_sel = seleccion.max(2);
+            orden_agarrada = false;
+            blip_menu(880.0);
+        }
+        if en_orden {
+            let n = consolas.len();
+            let mover = |sel: usize, delta: i32| -> usize {
+                (sel as i32 + delta).clamp(2, (n - 1) as i32) as usize
+            };
+            let mut destino: Option<usize> = None;
+            if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo { destino = Some(mover(orden_sel, 1)); }
+            if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba { destino = Some(mover(orden_sel, -1)); }
+            if ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha { destino = Some(mover(orden_sel, 13)); }
+            if ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda { destino = Some(mover(orden_sel, -13)); }
+            if let Some(d) = destino {
+                if orden_agarrada && d != orden_sel {
+                    let consola = consolas.remove(orden_sel);
+                    consolas.insert(d, consola);
+                    guardar_orden_consolas(&consolas);
+                }
+                orden_sel = d;
+                blip_menu(660.0);
+            }
+            if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
+                orden_agarrada = !orden_agarrada;
+                if !orden_agarrada { guardar_orden_consolas(&consolas); }
+                blip_menu(990.0);
+            }
+            if ventana.is_key_pressed(Key::R, KeyRepeat::No) {
+                // Restablecer: borrar orden y recargar lista original
+                guardar_clave_config("orden", "");
+                consolas = cargar_consolas();
+                orden_sel = 2;
+                orden_agarrada = false;
+            }
+            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.volver
+            {
+                guardar_orden_consolas(&consolas);
+                seleccion = orden_sel;
+                desplazamiento = seleccion as f32;
+                en_orden = false;
+                orden_agarrada = false;
+            }
+        }
+        // Menu DESCARGAS (D): elegir que bajar (portadas/datos/titulos/trucos).
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none()
+            && ventana.is_key_pressed(Key::D, KeyRepeat::No)
+        {
+            en_descargas = true;
+            descarga_sel = 0;
+            blip_menu(880.0);
+        }
+        if en_descargas {
+            // Filas: 0..4 que descargar, 5 alcance, 6 DESCARGAR
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && descarga_sel < 6 { descarga_sel += 1; }
+            if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && descarga_sel > 0 { descarga_sel -= 1; }
+            if ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Space, KeyRepeat::No) || nav.confirmar
+            {
+                match descarga_sel {
+                    0..=4 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
+                    5 => descarga_todas = !descarga_todas,
+                    _ => {
+                        let bins = ["buscar_portadas", "portadas_faltantes", "datos", "titulos", "trucos"];
+                        let elegidos: Vec<&str> = bins.iter().enumerate()
+                            .filter(|(i, _)| descarga_marcadas[*i]).map(|(_, b)| *b).collect();
+                        let filtro = if descarga_todas { None } else {
+                            consolas.get(seleccion)
+                                .map(|c| c.carpeta.trim_start_matches("juegos/").to_string())
+                                .filter(|c| c != "favoritos")
+                        };
+                        let estado = descarga_estado.clone();
+                        let ya = estado.lock().map(|e| e.starts_with("DESCARGANDO")).unwrap_or(false);
+                        if elegidos.is_empty() {
+                            if let Ok(mut e) = estado.lock() { *e = "ELIGE AL MENOS UNA".into(); }
+                        } else if ya {
+                            if let Ok(mut e) = estado.lock() { *e = "YA HAY UNA DESCARGA EN CURSO".into(); }
+                        } else {
+                            if let Ok(mut e) = estado.lock() { *e = "DESCARGANDO...".into(); }
+                            std::thread::spawn(move || {
+                                let exe = std::env::current_exe().unwrap_or_default();
+                                let dir = exe.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                                let mut hechos = 0;
+                                for bin in &elegidos {
+                                    if let Ok(mut e) = estado.lock() {
+                                        *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, elegidos.len());
+                                    }
+                                    let mut cmd = std::process::Command::new(dir.join(bin));
+                                    cmd.current_dir(rutas::base());
+                                    if let Some(f) = &filtro { cmd.arg(f); }
+                                    let _ = cmd.output();
+                                    hechos += 1;
+                                }
+                                if let Ok(mut e) = estado.lock() {
+                                    *e = format!("LISTO: {} DESCARGA(S) TERMINADA(S)", hechos);
+                                }
+                            });
+                        }
+                    }
+                }
+                blip_menu(990.0);
+            }
+            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.volver
+            {
+                en_descargas = false;
+            }
+        }
         if en_temas {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && tema_sel + 1 < TEMAS.len() {
                 tema_sel += 1;
@@ -2507,11 +2652,11 @@ fn main() {
             tema_previo = indice_tema_actual();
             blip_menu(880.0);
         }
-        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
             seleccion += 1;
             blip_menu(660.0);
         }
-        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
             seleccion -= 1;
             blip_menu(560.0);
         }
@@ -2526,7 +2671,7 @@ fn main() {
             en_temas = false;
             println!("Tema aplicado: {}", TEMAS[tema_sel].id);
         }
-        if enter_listo && !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
+        if enter_listo && !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
             enter_listo = false;
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
@@ -3438,11 +3583,11 @@ fn main() {
         if en_temas {
             dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "THEMES" } else { "TEMAS" });
             dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, if ingles { "CHOOSE A THEME" } else { "ELIGE UN TEMA" });
-            ventana_vintage(&mut buffer, 240, 132, 800, 500, if ingles { "THEMES" } else { "TEMAS" }, true);
+            ventana_vintage(&mut buffer, 240, 122, 800, 520, if ingles { "THEMES" } else { "TEMAS" }, true);
             for (i, t) in TEMAS.iter().enumerate() {
-                let y = 168 + i as i32 * 40;
+                let y = 156 + i as i32 * 38;
                 if i == tema_sel {
-                    rectangulo_i(&mut buffer, 280, y - 8, 720, 40, tema().fila_seleccion);
+                    rectangulo_i(&mut buffer, 280, y - 6, 720, 36, tema().fila_seleccion);
                 }
                 // Muestras de color del tema: fondo, barra y acento
                 rectangulo_i(&mut buffer, 310, y, 30, 30, t.fondo);
@@ -3457,6 +3602,81 @@ fn main() {
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER APPLY  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER APLICAR  BORRAR VOLVER" });
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
+        if en_orden {
+            dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "ORDER" } else { "ORDEN" });
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto,
+                if ingles { "ARRANGE YOUR CONSOLES" } else { "ACOMODA TUS CONSOLAS" });
+            ventana_vintage(&mut buffer, 140, 132, 1000, 500, if ingles { "CONSOLE ORDER" } else { "ORDEN DE CONSOLAS" }, true);
+            for i in 2..consolas.len() {
+                let col = (i - 2) / 13;
+                let fila = (i - 2) % 13;
+                let x = 180 + col as i32 * 500;
+                let y = 162 + fila as i32 * 35;
+                if i == orden_sel {
+                    rectangulo_i(&mut buffer, x - 12, y - 6, 470, 32,
+                        if orden_agarrada { tema().acento } else { tema().fila_seleccion });
+                }
+                dibujar_texto_i(&mut buffer, x, y, 2, tema().acento, &format!("{:02}", i - 1));
+                dibujar_texto_i(&mut buffer, x + 42, y, 2, tema().texto_ventana, &consolas[i].nombre.to_uppercase());
+                if i == orden_sel && orden_agarrada {
+                    dibujar_texto_i(&mut buffer, x + 400, y, 2, tema().texto_ventana, "<>");
+                }
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER GRAB/DROP  R RESET  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER AGARRAR/SOLTAR  R RESTABLECER  BORRAR VOLVER" });
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
+        if en_descargas {
+            dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "DOWNLOADS" } else { "DESCARGAS" });
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto,
+                if ingles { "CHOOSE WHAT TO DOWNLOAD" } else { "ELIGE QUE DESCARGAR" });
+            ventana_vintage(&mut buffer, 240, 132, 800, 500, if ingles { "DOWNLOADS" } else { "DESCARGAS" }, true);
+            let items: [(&str, &str); 5] = if ingles {
+                [("BOX COVERS", "COVERS FOR YOUR GAMES"), ("MISSING COVERS", "HACKS AND RARE GAMES"),
+                 ("GAME DATA", "YEAR GENRE DEVELOPER PLAYERS"), ("TITLES", "TITLE LISTS"),
+                 ("CHEATS", "CHEAT CODES PER GAME")]
+            } else {
+                [("PORTADAS", "CAJAS DE TUS JUEGOS"), ("PORTADAS FALTANTES", "HACKS Y JUEGOS RAROS"),
+                 ("DATOS DE JUEGOS", "ANO GENERO DESARROLLADOR JUGADORES"), ("TITULOS", "LISTAS DE TITULOS"),
+                 ("TRUCOS", "CODIGOS POR JUEGO")]
+            };
+            for (i, (nombre, desc)) in items.iter().enumerate() {
+                let y = 168 + i as i32 * 52;
+                if i == descarga_sel {
+                    rectangulo_i(&mut buffer, 280, y - 8, 720, 46, tema().fila_seleccion);
+                }
+                rectangulo_i(&mut buffer, 310, y, 30, 30, tema().cuerpo);
+                rectangulo_i(&mut buffer, 310, y, 30, 3, tema().borde);
+                if descarga_marcadas[i] {
+                    dibujar_texto_i(&mut buffer, 318, y + 4, 3, tema().acento, "X");
+                }
+                dibujar_texto_i(&mut buffer, 365, y, 3, tema().texto_ventana, nombre);
+                dibujar_texto_i(&mut buffer, 365, y + 26, 2, tema().acento, desc);
+            }
+            let y5 = 168 + 5 * 52;
+            if descarga_sel == 5 {
+                rectangulo_i(&mut buffer, 280, y5 - 8, 720, 46, tema().fila_seleccion);
+            }
+            let alcance = if descarga_todas {
+                if ingles { "SCOPE: ALL CONSOLES" } else { "ALCANCE: TODAS LAS CONSOLAS" }
+            } else if ingles { "SCOPE: CURRENT CONSOLE" } else { "ALCANCE: CONSOLA ACTUAL" };
+            dibujar_texto_i(&mut buffer, 310, y5 + 4, 3, tema().texto_ventana, alcance);
+            let y6 = 168 + 6 * 52;
+            if descarga_sel == 6 {
+                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().acento);
+            }
+            dibujar_texto_i(&mut buffer, 310, y6 + 4, 3, tema().texto_ventana,
+                if ingles { ">> DOWNLOAD SELECTED" } else { ">> DESCARGAR LO ELEGIDO" });
+            let estado = descarga_estado.lock().map(|e| e.clone()).unwrap_or_default();
+            if !estado.is_empty() {
+                dibujar_texto_i(&mut buffer, 310, y6 + 38, 2, tema().acento, &estado);
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER MARK  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER MARCAR  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -3579,7 +3799,7 @@ fn main() {
             }
         }
 
-        dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS/PAD MOVE  ENTER/A PLAY  T THEMES  I HELP  M REMAP" } else { "FLECHAS/MANDO MOVER  ENTER/A JUGAR  T TEMAS  I AYUDA  M REMAPEAR" });
+        dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  T THEMES  O ORDER  D DOWNLOADS  I HELP" } else { "ENTER JUGAR  T TEMAS  O ORDEN  D DESCARGAS  I AYUDA" });
         if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }

@@ -54,7 +54,9 @@ fn curl_texto(url: &str) -> Option<String> {
 
 fn main() {
     std::fs::create_dir_all("trucos").ok();
+    let filtro = std::env::args().nth(1);
     for (carpeta, sistemas) in SISTEMAS {
+        if let Some(f) = &filtro { if *f != carpeta { continue; } }
         let Ok(entradas) = std::fs::read_dir(format!("juegos/{carpeta}")) else { continue };
         let juegos: Vec<String> = entradas.flatten()
             .filter_map(|e| e.file_name().into_string().ok())
