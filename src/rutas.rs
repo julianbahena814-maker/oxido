@@ -150,3 +150,24 @@ fn carpeta_datos_sistema() -> PathBuf {
     }
     base().clone()
 }
+
+// Carpeta personal del usuario, para el detector de juegos.
+pub fn carpeta_personal() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(perfil) = std::env::var("USERPROFILE") {
+            if !perfil.is_empty() {
+                return Some(PathBuf::from(perfil));
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                return Some(PathBuf::from(home));
+            }
+        }
+    }
+    None
+}
