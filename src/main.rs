@@ -474,26 +474,33 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 18] = if ingles {
-        [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
-         ("FLUSH IN-GAME SAVE", "6"), ("CHEATS MENU", "C"), ("HELP", "I"),
-         ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
-         ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
-         ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "CTRL+T"),
-         ("SEARCH ALL CONSOLES", "/"), ("SCREENSHOT", "9"),
-         ("VOLUME / MUTE", "- + M"), ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D")]
+    // Atajos de la app con su contexto: la M remapea fuera del
+    // juego (carrusel/instrucciones) y silencia dentro del juego.
+    let app: [(&str, &str); 20] = if ingles {
+        [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOT + PHOTO", "5"),
+         ("LOAD SLOT + PHOTO", "8"), ("FLUSH IN-GAME SAVE", "6"),
+         ("CHEATS MENU", "C"), ("HELP", "I"), ("EXIT GAME", "ESC"),
+         ("FULLSCREEN", "F11"), ("LANGUAGE", "0 / F2"),
+         ("SORT GAMES", "TAB"), ("REMAP (CAROUSEL)", "M"),
+         ("FAVORITE ON/OFF", "CTRL+F / Y"),
+         ("FAVORITES / RECENT", "ENTER"), ("THEMES", "CTRL+T"),
+         ("QUICK THEME", "T+ARROWS"), ("SEARCH ALL 25", "/"),
+         ("SCREENSHOT (GAME)", "9"), ("VOLUME (IN GAME)", "- + M"),
+         ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D")]
     } else {
-        [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
-         ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
+        [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURA+FOTO", "5"),
+         ("CARGAR RANURA+FOTO", "8"), ("GUARDAR INTERNO A DISCO", "6"),
          ("TRUCOS (MENU)", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
-         ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
-         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
-         ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "CTRL+T"),
-         ("BUSCAR EN TODAS", "/"), ("CAPTURA DE PANTALLA", "9"),
-         ("VOLUMEN / SILENCIO", "- + M"), ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D")]
+         ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0 / F2"),
+         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR (CARRUSEL)", "M"),
+         ("FAVORITO SI/NO", "CTRL+F / Y"),
+         ("FAVORITOS / RECIENTES", "ENTER"), ("TEMAS", "CTRL+T"),
+         ("TEMA RAPIDO", "T+FLECHAS"), ("BUSCAR EN LAS 25", "/"),
+         ("CAPTURA (EN JUEGO)", "9"), ("VOLUMEN (EN JUEGO)", "- + M"),
+         ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 222 + i as i32 * 20;
+        let y = 218 + i as i32 * 18;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
