@@ -22,6 +22,14 @@ para mejorar también son bienvenidas.
 
 ## Capturas
 
+Selector de juegos con caratula:
+
+![Juegos con caratula](docs/capturas/juegos-caratula.png)
+
+Juegos en carrusel:
+
+![Juegos en carrusel](docs/capturas/juegos-carrusel.png)
+
 El carrusel de consolas en sus 11 temas (`Ctrl+T` para cambiar):
 
 | Pastel | Oscuro |
