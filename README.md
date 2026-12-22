@@ -78,7 +78,8 @@ cargo build --release
 ```
 
 Los núcleos libretro (`.so` en Linux, `.dll` en Windows) van en
-`cores/` y los juegos en `juegos/<consola>/`. Las herramientas en
+`cores/` y se instalan solos desde Descargas (D), fila NÚCLEOS.
+Los juegos van en `juegos/<consola>/`. Las herramientas en
 Rust de `src/bin/` buscan portadas, títulos, datos y trucos.
 
 ## Instalar (paquete)
@@ -89,8 +90,9 @@ sin sudo y crea el acceso en el menú de aplicaciones), o corre
 `./oxido` directo desde la carpeta. Windows: descomprime
 `Oxido-windows-x64.zip` y corre `instalar.ps1`, o `oxido.exe`
 directo. El paquete trae solo el emulador: sin juegos, sin
-guardados y sin núcleos; los núcleos libretro de tu sistema van
-en `cores/` (ver `CORES.md`) y tus juegos en `juegos/<consola>/`.
+guardados y sin núcleos; al abrir, Descargas (D) → NÚCLEOS los baja e
+instala solos en `cores/` (ver `CORES.md`). Tus juegos van en
+`juegos/<consola>/`.
 
 ## Legal
 

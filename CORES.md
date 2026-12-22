@@ -21,8 +21,11 @@ Si el nucleo preferido no carga, se prueba el respaldo y se avisa por
 consola cual se uso: Game Boy gambatte -> boytacean, NES rustynes ->
 mesen. Game Boy va Gambatte primero porque Boytacean muestra glitch grafico en Pokemon; Boytacean queda de respaldo.
 La extension depende del sistema: .so en Linux, .dll en Windows,
-.dylib en macOS. En otra maquina hay que poner los nucleos de ese
-sistema en cores/; si no hay ninguno, la app avisa y no crashea.
+.dylib en macOS. Los nucleos se instalan solos desde el menu
+Descargas (D), fila NUCLEOS: se bajan del buildbot oficial de
+libretro a cores/, saltando los ya presentes, para todas las
+consolas o solo la elegida. Tambien se pueden poner a mano en
+cores/; si no hay ninguno, la app avisa y no crashea.
 
 ## Consolas pesadas / experimentales (nucleos reales)
 - mednafen_wswan_libretro.so - WonderSwan (Beetle WonderSwan)

@@ -5,6 +5,7 @@ mod juego;
 mod logros;
 mod mando;
 mod nube;
+mod nucleos;
 mod rutas;
 
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
@@ -2769,7 +2770,7 @@ fn main() {
     // Juegos de la semana pasada: solo nombres, sin usuario.
     contador::enviar_juegos_en_fondo();
     let mut descarga_sel: usize = 0;
-    let mut descarga_marcadas = [true, false, false, false, false];
+    let mut descarga_marcadas = [true, false, false, false, false, false];
     let mut descarga_todas = true;
     let descarga_estado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let descarga_progreso = std::sync::Arc::new(std::sync::Mutex::new((0usize, 0usize)));
@@ -3027,7 +3028,7 @@ fn main() {
                 orden_agarrada = false;
             }
         }
-        // Menu DESCARGAS (D): elegir que bajar (portadas/datos/titulos/trucos).
+        // Menu DESCARGAS (D): elegir que bajar (portadas/datos/titulos/trucos/nucleos).
         if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none()
             && ventana.is_key_pressed(Key::D, KeyRepeat::No)
         {
@@ -3036,16 +3037,16 @@ fn main() {
             blip_menu(880.0);
         }
         if en_descargas {
-            // Filas: 0..4 que descargar, 5 alcance, 6 DESCARGAR.
+            // Filas: 0..5 que descargar, 6 alcance, 7 DESCARGAR.
             // A marca todo, N nada; flechas laterales marcan/cambian.
-            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && descarga_sel < 6 { descarga_sel += 1; }
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && descarga_sel < 7 { descarga_sel += 1; }
             if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && descarga_sel > 0 { descarga_sel -= 1; }
             if ventana.is_key_pressed(Key::A, KeyRepeat::No) {
-                descarga_marcadas = [true; 5];
+                descarga_marcadas = [true; 6];
                 blip_menu(990.0);
             }
             if ventana.is_key_pressed(Key::N, KeyRepeat::No) {
-                descarga_marcadas = [false; 5];
+                descarga_marcadas = [false; 6];
                 blip_menu(660.0);
             }
             if ventana.is_key_pressed(Key::Left, KeyRepeat::No)
@@ -3053,8 +3054,8 @@ fn main() {
                 || nav.izquierda || nav.derecha
             {
                 match descarga_sel {
-                    0..=4 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
-                    5 => descarga_todas = !descarga_todas,
+                    0..=5 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
+                    6 => descarga_todas = !descarga_todas,
                     _ => {}
                 }
                 blip_menu(880.0);
@@ -3063,8 +3064,8 @@ fn main() {
                 || ventana.is_key_pressed(Key::Space, KeyRepeat::No) || nav.confirmar
             {
                 match descarga_sel {
-                    0..=4 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
-                    5 => descarga_todas = !descarga_todas,
+                    0..=5 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
+                    6 => descarga_todas = !descarga_todas,
                     _ => {
                         let bins = ["buscar_portadas", "portadas_faltantes", "datos", "titulos", "trucos"];
                         let elegidos: Vec<&str> = bins.iter().enumerate()
@@ -3072,14 +3073,35 @@ fn main() {
                         let filtro = if descarga_todas { None } else {
                             consolas.get(seleccion)
                                 .map(|c| c.carpeta.trim_start_matches("juegos/").to_string())
-                                .filter(|c| c != "favoritos")
+                                .filter(|c| c != "favoritos" && c != "recientes")
                         };
+                        // Nucleos a instalar segun alcance: todas las
+                        // consolas o solo la elegida en el carrusel.
+                        let bases_nucleos: Vec<String> = if !descarga_marcadas[5] {
+                            Vec::new()
+                        } else if descarga_todas {
+                            consolas.iter().skip(2)
+                                .flat_map(|c| c.nucleos.iter().map(|n| n.base.to_string()))
+                                .collect()
+                        } else {
+                            consolas.get(seleccion)
+                                .map(|c| c.nucleos.iter().map(|n| n.base.to_string()).collect())
+                                .unwrap_or_default()
+                        };
+                        let dir_cores = rutas::en_base("cores");
+                        let faltan_nucleos = nucleos::faltantes(
+                            &bases_nucleos, &dir_cores, nucleos::EXTENSION).len();
+                        let total_descargas = elegidos.len() + faltan_nucleos;
                         let estado = descarga_estado.clone();
                         let progreso = descarga_progreso.clone();
-                        if let Ok(mut pr) = progreso.lock() { *pr = (0, elegidos.len()); }
+                        if let Ok(mut pr) = progreso.lock() { *pr = (0, total_descargas); }
                         let ya = estado.lock().map(|e| e.starts_with("DESCARGANDO")).unwrap_or(false);
-                        if elegidos.is_empty() {
+                        if elegidos.is_empty() && !descarga_marcadas[5] {
                             if let Ok(mut e) = estado.lock() { *e = "ELIGE AL MENOS UNA".into(); }
+                        } else if elegidos.is_empty() && bases_nucleos.is_empty() {
+                            if let Ok(mut e) = estado.lock() { *e = "ELIGE UNA CONSOLA O TODAS".into(); }
+                        } else if elegidos.is_empty() && faltan_nucleos == 0 {
+                            if let Ok(mut e) = estado.lock() { *e = "NUCLEOS YA INSTALADOS".into(); }
                         } else if ya {
                             if let Ok(mut e) = estado.lock() { *e = "YA HAY UNA DESCARGA EN CURSO".into(); }
                         } else {
@@ -3093,9 +3115,9 @@ fn main() {
                                 let mut hechos = 0;
                                 for bin in &elegidos {
                                     if let Ok(mut e) = estado.lock() {
-                                        *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, elegidos.len());
+                                        *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, total_descargas);
                                     }
-                                    if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
+                                    if let Ok(mut pr) = progreso.lock() { *pr = (hechos, total_descargas); }
                                     let ruta_bin = [dir.join(bin), dir.join(format!("{bin}.exe")),
                                                     dir_herramientas.join(bin),
                                                     dir_herramientas.join(format!("{bin}.exe"))]
@@ -3107,9 +3129,25 @@ fn main() {
                                     let _ = cmd.output();
                                     hechos += 1;
                                 }
-                                if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
+                                let (nucleos_ok, nucleos_mal) = if bases_nucleos.is_empty() {
+                                    (0, 0)
+                                } else {
+                                    nucleos::instalar(&bases_nucleos, &dir_cores,
+                                        &estado, &progreso, hechos, total_descargas)
+                                };
+                                if let Ok(mut pr) = progreso.lock() {
+                                    *pr = (hechos + nucleos_ok + nucleos_mal, total_descargas);
+                                }
                                 if let Ok(mut e) = estado.lock() {
-                                    *e = format!("LISTO: {} DESCARGA(S) TERMINADA(S)", hechos);
+                                    *e = if nucleos_mal > 0 {
+                                        format!("LISTO: {} DESCARGA(S), {} NUCLEO(S), {} FALLO(S)",
+                                            hechos, nucleos_ok, nucleos_mal)
+                                    } else if nucleos_ok > 0 {
+                                        format!("LISTO: {} DESCARGA(S), {} NUCLEO(S) INSTALADO(S)",
+                                            hechos, nucleos_ok)
+                                    } else {
+                                        format!("LISTO: {} DESCARGA(S) TERMINADA(S)", hechos)
+                                    };
                                 }
                             });
                         }
@@ -4899,24 +4937,24 @@ fn main() {
             dibujar_texto_i(&mut buffer, 310, 172, 2, tema().acento, &format!(
                 "{} {} - {}",
                 elegidas,
-                if ingles { "OF 5 CHOSEN" } else { "DE 5 ELEGIDAS" },
+                if ingles { "OF 6 CHOSEN" } else { "DE 6 ELEGIDAS" },
                 if descarga_todas {
                     if ingles { "ALL CONSOLES".to_string() } else { "TODAS LAS CONSOLAS".to_string() }
                 } else { consola_actual.clone() }));
             rectangulo_i(&mut buffer, 310, 190, 680, 2, tema().borde_inactivo);
-            let items: [(&str, &str); 5] = if ingles {
+            let items: [(&str, &str); 6] = if ingles {
                 [("BOX COVERS", "BOX ART FOR YOUR GAMES"), ("MISSING COVERS", "HACKS AND RARE GAMES"),
                  ("GAME DATA", "YEAR GENRE DEVELOPER PLAYERS"), ("TITLES", "CLEAN TITLE LISTS"),
-                 ("CHEATS", "CHEAT CODES PER GAME")]
+                 ("CHEATS", "CHEAT CODES PER GAME"), ("CORES", "EMULATORS, AUTO-INSTALLED")]
             } else {
                 [("PORTADAS", "CAJAS DE TUS JUEGOS"), ("PORTADAS FALTANTES", "HACKS Y JUEGOS RAROS"),
                  ("DATOS DE JUEGOS", "ANO GENERO DESARROLLADOR JUGADORES"), ("TITULOS", "LISTAS DE TITULOS LIMPIOS"),
-                 ("TRUCOS", "CODIGOS POR JUEGO")]
+                 ("TRUCOS", "CODIGOS POR JUEGO"), ("NUCLEOS", "EMULADORES, SE INSTALAN SOLOS")]
             };
             for (i, (nombre, desc)) in items.iter().enumerate() {
-                let y = 202 + i as i32 * 48;
+                let y = 198 + i as i32 * 42;
                 if i == descarga_sel {
-                    rectangulo_i(&mut buffer, 280, y - 7, 720, 44, tema().fila_seleccion);
+                    rectangulo_i(&mut buffer, 280, y - 6, 720, 40, tema().fila_seleccion);
                 }
                 // Casilla con borde completo y X si esta marcada
                 rectangulo_i(&mut buffer, 310, y, 30, 30, tema().cuerpo);
@@ -4947,9 +4985,9 @@ fn main() {
                     if descarga_marcadas[i] { texto_sobre(tema().acento) } else { tema().texto_ventana },
                     chip_texto);
             }
-            let y5 = 202 + 5 * 48;
-            if descarga_sel == 5 {
-                rectangulo_i(&mut buffer, 280, y5 - 7, 720, 44, tema().fila_seleccion);
+            let y5 = 198 + 6 * 42;
+            if descarga_sel == 6 {
+                rectangulo_i(&mut buffer, 280, y5 - 6, 720, 40, tema().fila_seleccion);
             }
             let alcance = if descarga_todas {
                 if ingles { "SCOPE: < ALL CONSOLES >".to_string() } else { "ALCANCE: < TODAS LAS CONSOLAS >".to_string() }
@@ -4961,14 +4999,14 @@ fn main() {
             let escala_alcance = if alcance.len() > 38 { 2 } else { 3 };
             dibujar_texto_i(&mut buffer, 310, y5 + if escala_alcance == 2 { 7 } else { 4 },
                 escala_alcance, tema().texto_ventana, &alcance);
-            let y6 = 202 + 6 * 48;
+            let y6 = 198 + 7 * 42;
             let estado = descarga_estado.lock().map(|e| e.clone()).unwrap_or_default();
             let descargando = estado.starts_with("DESCARGANDO");
-            let boton_activo = descarga_sel == 6 && elegidas > 0 && !descargando;
+            let boton_activo = descarga_sel == 7 && elegidas > 0 && !descargando;
             if boton_activo {
-                rectangulo_i(&mut buffer, 280, y6 - 7, 720, 44, tema().acento);
-            } else if descarga_sel == 6 {
-                rectangulo_i(&mut buffer, 280, y6 - 7, 720, 44, tema().fila_seleccion);
+                rectangulo_i(&mut buffer, 280, y6 - 6, 720, 40, tema().acento);
+            } else if descarga_sel == 7 {
+                rectangulo_i(&mut buffer, 280, y6 - 6, 720, 40, tema().fila_seleccion);
             }
             let color_boton = if boton_activo {
                 texto_sobre(tema().acento)
@@ -4987,16 +5025,16 @@ fn main() {
                 }));
             if !estado.is_empty() {
                 for (i, linea) in envolver_texto(&estado, 58).iter().take(2).enumerate() {
-                    dibujar_texto_i(&mut buffer, 310, y6 + 40 + i as i32 * 20, 2, tema().acento, linea);
+                    dibujar_texto_i(&mut buffer, 310, y6 + 38 + i as i32 * 18, 2, tema().acento, linea);
                 }
             }
             // Barra de progreso de la descarga en curso/terminada
             let (hechos, total) = descarga_progreso.lock().map(|pr| *pr).unwrap_or((0, 0));
             if total > 0 {
                 let ancho = 680i32;
-                rectangulo_i(&mut buffer, 310, y6 + 84, ancho, 12, tema().cuerpo);
-                rectangulo_i(&mut buffer, 310, y6 + 84, ancho * hechos as i32 / total as i32, 12, tema().acento);
-                dibujar_texto_i(&mut buffer, 310 + ancho + 12, y6 + 82, 2, tema().acento,
+                rectangulo_i(&mut buffer, 310, y6 + 76, ancho, 12, tema().cuerpo);
+                rectangulo_i(&mut buffer, 310, y6 + 76, ancho * hechos as i32 / total as i32, 12, tema().acento);
+                dibujar_texto_i(&mut buffer, 310 + ancho + 12, y6 + 74, 2, tema().acento,
                     &format!("{}/{}", hechos, total));
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER MARK  A ALL  N NONE  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER MARCAR  A TODO  N NADA  BORRAR VOLVER" });
