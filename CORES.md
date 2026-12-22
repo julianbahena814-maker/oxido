@@ -22,9 +22,10 @@ consola cual se uso: Game Boy gambatte -> boytacean, NES rustynes ->
 mesen. Game Boy va Gambatte primero porque Boytacean muestra glitch grafico en Pokemon; Boytacean queda de respaldo.
 La extension depende del sistema: .so en Linux, .dll en Windows,
 .dylib en macOS. Los nucleos se instalan solos desde el menu
-Descargas (D), fila NUCLEOS: se bajan del buildbot oficial de
-libretro a cores/, saltando los ya presentes, para todas las
-consolas o solo la elegida. Tambien se pueden poner a mano en
+Descargas (D), fila NUCLEOS, y solos al abrir la app si faltan
+(con aviso en pantalla; se apaga en Nube (U) o con
+nucleos_auto=no en config.txt): se bajan del buildbot oficial de
+libretro a cores/, saltando los ya presentes. Tambien se pueden poner a mano en
 cores/; si no hay ninguno, la app avisa y no crashea.
 
 ## Consolas pesadas / experimentales (nucleos reales)

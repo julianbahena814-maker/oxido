@@ -1292,6 +1292,30 @@ fn dibujar_aviso_menu(
     }
 }
 
+// Aviso de nucleos automaticos al abrir: (hechos, total, fase)
+// fase 0 instalando, 1 listos, 2 fallo sin internet. Visible
+// siempre que haya algo que decir, sin bloquear el carrusel.
+fn dibujar_aviso_auto(
+    buffer: &mut [u32],
+    estado: &std::sync::Arc<std::sync::Mutex<Option<(usize, usize, u8)>>>,
+    ingles: bool,
+) {
+    let actual = estado.lock().map(|e| *e).unwrap_or(None);
+    if let Some((hechos, total, fase)) = actual {
+        let texto = match (fase, ingles) {
+            (1, false) => "NUCLEOS LISTOS".to_string(),
+            (1, true) => "CORES READY".to_string(),
+            (2, false) => "SIN INTERNET: NUCLEOS EN LA PROXIMA APERTURA".to_string(),
+            (2, true) => "NO INTERNET: CORES ON NEXT LAUNCH".to_string(),
+            (_, true) => format!("INSTALLING CORES... {hechos}/{total}"),
+            _ => format!("INSTALANDO NUCLEOS... {hechos}/{total}"),
+        };
+        let ancho = texto.chars().count() as i32 * 12 + 36;
+        rect_alpha(buffer, 640 - ancho / 2, 578, ancho, 34, 0x000000, 200);
+        texto_centrado(buffer, 640, 587, 2, 0xffffff, &texto);
+    }
+}
+
 fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
     let t = tema();
     let y0 = ALTO as i32 - 48;
@@ -2956,6 +2980,40 @@ fn main() {
     contador::refrescar_en_fondo(contador_estado.clone());
     // Juegos de la semana pasada: solo nombres, sin usuario.
     contador::enviar_juegos_en_fondo();
+    // Nucleos solos al abrir: si faltan, se bajan en segundo plano
+    // con aviso en pantalla, sin picar D ni bloquear el carrusel.
+    // Se apaga en Nube (U) o con nucleos_auto=no en config.txt.
+    let mut nucleos_auto: bool = leer_clave_config("nucleos_auto")
+        .map(|v| v != "no").unwrap_or(true);
+    let auto_nucleos: std::sync::Arc<std::sync::Mutex<Option<(usize, usize, u8)>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    {
+        let bases: Vec<String> = consolas.iter().skip(2)
+            .flat_map(|c| c.nucleos.iter().map(|n| n.base.to_string()))
+            .collect();
+        let dir_cores = rutas::en_base("cores");
+        let pendientes = nucleos::faltantes(&bases, &dir_cores, nucleos::EXTENSION);
+        if nucleos::debe_instalar_auto(nucleos_auto, pendientes.len()) {
+            let estado_auto = auto_nucleos.clone();
+            std::thread::spawn(move || {
+                let total = pendientes.len();
+                let mut fallos = 0usize;
+                for (i, base) in pendientes.iter().enumerate() {
+                    if let Ok(mut e) = estado_auto.lock() {
+                        *e = Some((i, total, 0));
+                    }
+                    if nucleos::descargar(base, &dir_cores).is_err() {
+                        fallos += 1;
+                    }
+                }
+                if let Ok(mut e) = estado_auto.lock() {
+                    *e = Some((total - fallos, total, if fallos == 0 { 1 } else { 2 }));
+                }
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Ok(mut e) = estado_auto.lock() { *e = None; }
+            });
+        }
+    }
     let mut descarga_sel: usize = 0;
     let mut descarga_marcadas = [true, false, false, false, false, false, false];
     let mut descarga_todas = true;
@@ -3402,7 +3460,7 @@ fn main() {
             contador::refrescar_en_fondo(contador_estado.clone());
         }
         if en_nube {
-            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && nube_sel < 3 { nube_sel += 1; }
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && nube_sel < 4 { nube_sel += 1; }
             if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && nube_sel > 0 { nube_sel -= 1; }
             if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
                 match nube_sel {
@@ -3417,7 +3475,12 @@ fn main() {
                     }
                     1 => nube::sincronizar_en_fondo(true, nube_estado.clone()),
                     2 => nube::sincronizar_en_fondo(false, nube_estado.clone()),
-                    _ => contador::alternar(contador_estado.clone()),
+                    3 => contador::alternar(contador_estado.clone()),
+                    _ => {
+                        nucleos_auto = !nucleos_auto;
+                        guardar_clave_config("nucleos_auto",
+                            if nucleos_auto { "si" } else { "no" });
+                    }
                 }
                 blip_menu(990.0);
             }
@@ -4924,6 +4987,7 @@ fn main() {
                 }
             }
             dibujar_aviso_menu(&mut buffer, &aviso_menu);
+            dibujar_aviso_auto(&mut buffer, &auto_nucleos, ingles);
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CAROUSEL  ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "FLECHAS CARRUSEL  ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -5082,6 +5146,7 @@ fn main() {
                 }
             }
             dibujar_aviso_menu(&mut buffer, &aviso_menu);
+            dibujar_aviso_auto(&mut buffer, &auto_nucleos, ingles);
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
@@ -5315,25 +5380,29 @@ fn main() {
                 vec![("SIGN IN WITH GOOGLE".into(), "OPENS TERMINAL + BROWSER, YOUR ACCOUNT".into()),
                  ("UPLOAD SAVES".into(), "SAVES NOTES CHALLENGES FAVORITES OPTIONS".into()),
                  ("DOWNLOAD SAVES".into(), "BRINGS THEM FROM YOUR DRIVE, DELETES NOTHING".into()),
-                 (format!("ANONYMOUS COUNTER: {}", if contador.0 { "YES" } else { "NO" }), contador_desc)]
+                 (format!("ANONYMOUS COUNTER: {}", if contador.0 { "YES" } else { "NO" }), contador_desc),
+                 (format!("AUTO CORES: {}", if nucleos_auto { "YES" } else { "NO" }),
+                  "DOWNLOAD BY THEMSELVES ON LAUNCH".into())]
             } else {
                 vec![("INICIAR SESION CON GOOGLE".into(), "ABRE TERMINAL Y NAVEGADOR, TU CUENTA".into()),
                  ("SUBIR GUARDADOS".into(), "GUARDADOS NOTAS RETOS FAVORITOS OPCIONES".into()),
                  ("BAJAR GUARDADOS".into(), "LOS TRAE DE TU DRIVE, NO BORRA NADA".into()),
-                 (format!("CONTADOR ANONIMO: {}", if contador.0 { "SI" } else { "NO" }), contador_desc)]
+                 (format!("CONTADOR ANONIMO: {}", if contador.0 { "SI" } else { "NO" }), contador_desc),
+                 (format!("NUCLEOS AUTOMATICOS: {}", if nucleos_auto { "SI" } else { "NO" }),
+                  "SE BAJAN SOLOS AL ABRIR LA APP".into())]
             };
             for (i, (nombre, desc)) in items.iter().enumerate() {
-                let y = 214 + i as i32 * 62;
+                let y = 206 + i as i32 * 54;
                 if i == nube_sel {
                     rectangulo_i(&mut buffer, 280, y - 8, 720, 56, tema().fila_seleccion);
                 }
                 dibujar_texto_i(&mut buffer, 310, y, 3, tema().texto_ventana, nombre);
                 dibujar_texto_i(&mut buffer, 310, y + 28, 2, tema().acento, desc);
             }
-            dibujar_texto_i(&mut buffer, 310, 470, 2, tema().texto_ventana,
+            dibujar_texto_i(&mut buffer, 310, 486, 2, tema().texto_ventana,
                 if ingles { "EACH PERSON USES THEIR OWN DRIVE. FREE." }
                 else { "CADA QUIEN USA SU PROPIO DRIVE. GRATIS." });
-            dibujar_texto_i(&mut buffer, 310, 492, 2, tema().texto_ventana,
+            dibujar_texto_i(&mut buffer, 310, 508, 2, tema().texto_ventana,
                 if ingles { "ONLY FILES THIS APP UPLOADS ARE TOUCHED." }
                 else { "SOLO SE TOCAN LOS ARCHIVOS QUE SUBE ESTA APP." });
             let estado = nube_estado.lock().map(|e| e.clone()).unwrap_or_default();
@@ -5344,7 +5413,7 @@ fn main() {
             };
             if !mensaje.is_empty() {
                 for (i, linea) in envolver_texto(&mensaje, 58).iter().take(2).enumerate() {
-                    dibujar_texto_i(&mut buffer, 310, 522 + i as i32 * 22, 2, tema().acento, linea);
+                    dibujar_texto_i(&mut buffer, 310, 536 + i as i32 * 22, 2, tema().acento, linea);
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER DO IT  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER HACERLO  BORRAR VOLVER" });
@@ -5508,6 +5577,7 @@ fn main() {
         }
 
         dibujar_aviso_menu(&mut buffer, &aviso_menu);
+            dibujar_aviso_auto(&mut buffer, &auto_nucleos, ingles);
         dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  O ORDER  D DOWNLOADS  U CLOUD  I HELP" } else { "ENTER JUGAR  CTRL+T TEMAS  O ORDEN  D DESCARGAS  U NUBE  I AYUDA" });
         if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");

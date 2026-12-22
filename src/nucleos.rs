@@ -44,13 +44,19 @@ pub fn faltantes(bases: &[String], dir_cores: &Path, extension: &str) -> Vec<Str
     lista
 }
 
+// ¿Toca instalar solo al abrir? Solo si esta prendido y falta
+// alguno; con todos presentes no se hace nada.
+pub fn debe_instalar_auto(activo: bool, faltan: usize) -> bool {
+    activo && faltan > 0
+}
+
 // Descarga un nucleo y lo deja en cores/<base>.<extension>:
 // baja el zip a temporal, extrae solo el binario y renombra.
 pub fn descargar(base: &str, dir_cores: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir_cores)
         .map_err(|e| format!("no se pudo crear cores/: {e}"))?;
     let url = url_nucleo(base, PLATAFORMA, EXTENSION);
-    let zip_tmp = dir_cores.join(format!(".{base}.zip.tmp"));
+    let zip_tmp = dir_cores.join(format!(".{base}.{}.zip.tmp", std::process::id()));
     let salida = std::process::Command::new("curl")
         .args(["-fL", "--max-time", "900", "-o"])
         .arg(&zip_tmp)
@@ -93,7 +99,8 @@ fn extraer(zip_tmp: &Path, base: &str, dir_cores: &Path) -> Result<(), String> {
     if datos.is_empty() {
         return Err(format!("{buscado} vino vacio"));
     }
-    let destino_tmp: PathBuf = dir_cores.join(format!(".{buscado}.tmp"));
+    let destino_tmp: PathBuf =
+        dir_cores.join(format!(".{buscado}.{}.tmp", std::process::id()));
     std::fs::write(&destino_tmp, &datos)
         .map_err(|e| format!("no se pudo escribir {buscado}: {e}"))?;
     #[cfg(unix)]
@@ -178,6 +185,14 @@ mod pruebas {
             vec!["gambatte_libretro".to_string(), "mame_libretro".to_string()]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_solo_si_prendido_y_faltan() {
+        assert!(debe_instalar_auto(true, 3));
+        assert!(!debe_instalar_auto(true, 0));
+        assert!(!debe_instalar_auto(false, 3));
+        assert!(!debe_instalar_auto(false, 0));
     }
 
     // Descarga real de un nucleo chico a temporal: cargo test --
