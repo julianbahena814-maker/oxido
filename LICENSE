@@ -1,0 +1,19 @@
+Óxido — emulador todo en uno en Rust
+Copyright (C) 2026 José Julián Bahena Aponte
+
+Este programa es software libre: puedes redistribuirlo y/o modificarlo
+bajo los términos de la Licencia Pública General de GNU (GNU General
+Public License), versión 3 o cualquier versión posterior, publicada
+por la Free Software Foundation.
+
+Este programa se distribuye con la esperanza de que sea útil, pero
+SIN NINGUNA GARANTÍA; sin siquiera la garantía implícita de
+COMERCIABILIDAD o APTITUD PARA UN PROPÓSITO PARTICULAR. Consulta la
+Licencia Pública General de GNU para más detalles.
+
+Texto completo de la licencia: https://www.gnu.org/licenses/gpl-3.0.txt
+
+Nota: esta licencia cubre el código propio de Óxido. Los núcleos
+libretro externos que Óxido carga no forman parte de este repositorio
+y conservan la licencia de cada proyecto (muchos son GPL). Óxido no
+incluye juegos, ROMs, BIOS, firmware ni claves.
