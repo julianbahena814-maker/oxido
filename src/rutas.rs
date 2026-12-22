@@ -50,7 +50,56 @@ pub fn datos() -> &'static PathBuf {
 }
 
 pub fn en_base(relativa: &str) -> PathBuf {
+    // Los juegos instalados van en Documentos/Oxido/juegos (el
+    // instalador crea esa carpeta); si no existe, junto a la app
+    // como siempre (desarrollo y portable).
+    if let Some(resto) = relativa.strip_prefix("juegos/") {
+        if let Some(documentos) = carpeta_juegos_documentos() {
+            return documentos.join(resto);
+        }
+    }
     base().join(relativa)
+}
+
+// Documentos/Oxido/juegos si el instalador ya la creo.
+fn carpeta_juegos_documentos() -> Option<PathBuf> {
+    let documentos = carpeta_documentos()?;
+    let juegos = documentos.join("Oxido").join("juegos");
+    if juegos.is_dir() {
+        Some(juegos)
+    } else {
+        None
+    }
+}
+
+fn carpeta_documentos() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(perfil) = std::env::var("USERPROFILE") {
+            if !perfil.is_empty() {
+                return Some(PathBuf::from(perfil).join("Documents"));
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DOCUMENTS_DIR") {
+            if !xdg.is_empty() {
+                return Some(PathBuf::from(xdg));
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                for nombre in ["Documentos", "Documents"] {
+                    let dir = PathBuf::from(&home).join(nombre);
+                    if dir.is_dir() {
+                        return Some(dir);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn en_datos(relativa: &str) -> PathBuf {
