@@ -1464,6 +1464,7 @@ mod hw {
 }
 
 #[cfg(not(unix))]
+#[allow(dead_code)]
 mod hw {
     pub unsafe fn set_hw_render(_data: *mut std::ffi::c_void) -> bool {
         false

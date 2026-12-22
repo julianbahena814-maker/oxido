@@ -2742,6 +2742,8 @@ fn main() {
     // preguntar. Se apaga en el menu Nube (U).
     let contador_estado = std::sync::Arc::new(std::sync::Mutex::new(contador::cargar()));
     contador::refrescar_en_fondo(contador_estado.clone());
+    // Juegos de la semana pasada: solo nombres, sin usuario.
+    contador::enviar_juegos_en_fondo();
     let mut descarga_sel: usize = 0;
     let mut descarga_marcadas = [true, false, false, false, false];
     let mut descarga_todas = true;
@@ -3068,11 +3070,11 @@ fn main() {
                                         *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, elegidos.len());
                                     }
                                     if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
-                                    let ruta_bin = if dir.join(bin).exists() || dir.join(format!("{bin}.exe")).exists() {
-                                        dir.join(bin)
-                                    } else {
-                                        dir_herramientas.join(bin)
-                                    };
+                                    let ruta_bin = [dir.join(bin), dir.join(format!("{bin}.exe")),
+                                                    dir_herramientas.join(bin),
+                                                    dir_herramientas.join(format!("{bin}.exe"))]
+                                        .into_iter().find(|r| r.exists())
+                                        .unwrap_or_else(|| dir_herramientas.join(bin));
                                     let mut cmd = std::process::Command::new(ruta_bin);
                                     cmd.current_dir(rutas::base());
                                     if let Some(f) = &filtro { cmd.arg(f); }
@@ -3399,6 +3401,8 @@ fn main() {
                             proximo_frame = std::time::Instant::now();
                             registrar_en_recientes(&mut recientes, &carpeta_juego, &j);
                             guardar_recientes(&recientes);
+                            // Para el envio semanal anonimo de nombres.
+                            contador::registrar_juego(&carpeta_juego, &j);
                             // Retomar donde quedaste: estado autoguardado
                             // al salir (y cada 30 s). 4 reinicia de cero.
                             rebobinado = extras::Rebobinado::nuevo(
@@ -4997,15 +5001,15 @@ fn main() {
             let contador_desc = if !contador.0 {
                 if ingles { "OFF: NOTHING IS SENT".to_string() } else { "APAGADO: NO SE MANDA NADA".to_string() }
             } else if let Some(total) = contador.2 {
-                if ingles { format!("ANONYMOUS USERS COUNTED: {}", total) }
-                else { format!("USUARIOS ANONIMOS CONTADOS: {}", total) }
+                if ingles { format!("USERS: {} + WEEKLY GAME NAMES ONLY", total) }
+                else { format!("USUARIOS: {} + JUEGOS SEMANALES, SIN NOMBRE", total) }
             } else if contador.1 {
-                if ingles { "YOU ALREADY COUNTED, ANONYMOUS".to_string() }
-                else { "YA CONTASTE, ANONIMO".to_string() }
+                if ingles { "COUNTED + WEEKLY GAME NAMES, NO USERNAME".to_string() }
+                else { "YA CONTASTE + JUEGOS SEMANALES, SIN NOMBRE".to_string() }
             } else if ingles {
-                "ON: COUNTS ONCE, NO NAME NO EMAIL".to_string()
+                "ON: COUNTS ONCE + WEEKLY GAME NAMES ONLY".to_string()
             } else {
-                "PRENDIDO: CUENTA 1 VEZ, SIN NOMBRE NI CORREO".to_string()
+                "PRENDIDO: 1 VEZ + JUEGOS DE LA SEMANA, SIN NOMBRE".to_string()
             };
             let items: Vec<(String, String)> = if ingles {
                 vec![("SIGN IN WITH GOOGLE".into(), "OPENS TERMINAL + BROWSER, YOUR ACCOUNT".into()),

@@ -3,9 +3,14 @@
 Óxido puede contar cuánta gente lo usa sin saber quién es nadie.
 Es **automático, sin preguntar**, y se puede apagar en el menú
 **Nube (U)**. Al abrir manda **una sola petición en su vida** (una
-por instalación) que suma 1 a un contador en línea. No se manda nombre, correo, juegos ni ningún
-identificador. El servidor del contador ve la IP de la petición,
-como cualquier página web, y nada más.
+por instalación) que suma 1 a un contador en línea. Además, una vez
+por semana manda solo el **nombre de los juegos jugados esa semana**
+(un contador por juego y semana, por ejemplo
+`juego-2026-w52-nes-tetris`), para saber qué se juega. No se manda
+nombre de usuario, correo ni ningún identificador. El servidor del
+contador ve la IP de la petición, como cualquier página web, y nada
+más. Apagando el contador en **Nube (U)** no se anota ni se manda
+nada, ni instalaciones ni juegos.
 
 ## Activarlo (una sola vez, gratis)
 
@@ -30,6 +35,18 @@ Hace falta la cuenta del dueño del proyecto:
 
 Sin ese archivo el contador no manda nada y el menú avisa que falta
 activarlo.
+
+## Juegos de la semana
+
+Al jugar se anota localmente en `juegos-semana.txt` (carpeta de
+datos): semana ISO, consola y archivo, sin duplicados. Al abrir
+Óxido se mandan en segundo plano los juegos de las semanas ya
+terminadas y se borran del archivo; si falla la red se reintenta en
+la siguiente apertura, sin bloquear la app. El corte de semana se
+calcula en UTC, así que puede correrse unas horas según la zona
+horaria. Es un conteo aproximado de qué se juega cada semana, no un
+registro de quién juega qué: no hay forma de ligar un juego a una
+persona.
 
 ## Antes de publicar
 

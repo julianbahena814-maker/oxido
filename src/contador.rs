@@ -3,8 +3,10 @@
 // La idea: saber cuanta gente usa Oxido sin saber quien es nadie.
 // Al abrir, la app manda UNA sola peticion en su vida (una por
 // instalacion) a un contador gratuito (CounterAPI v2) y guarda en
-// config.txt que ya conto. No se manda nombre, correo, juegos ni
-// ningun identificador: solo el incremento. El servidor del contador
+// config.txt que ya conto. Ademas, una vez por semana manda solo el
+// NOMBRE de los juegos jugados esa semana (un contador por juego y
+// semana, ver juegos-semana.txt): sin nombre de usuario, sin correo
+// y sin ningun identificador. El servidor del contador
 // ve la IP de la peticion, como cualquier pagina web, y nada mas.
 // Se puede apagar en el menu Nube (U); apagado no manda nada.
 //
@@ -164,11 +166,15 @@ fn parsear_total(json: &str) -> Option<u64> {
 }
 
 fn consultar(subir: bool) -> Result<u64, String> {
+    consultar_nombre(NOMBRE_CONTADOR, subir)
+}
+
+fn consultar_nombre(nombre: &str, subir: bool) -> Result<u64, String> {
     let (workspace, token) = credenciales().ok_or("contador sin activar")?;
     let url = if subir {
-        format!("{}/{}/{}/up", base(), workspace, NOMBRE_CONTADOR)
+        format!("{}/{}/{}/up", base(), workspace, nombre)
     } else {
-        format!("{}/{}/{}", base(), workspace, NOMBRE_CONTADOR)
+        format!("{}/{}/{}", base(), workspace, nombre)
     };
     let json = pedir(&url, &token)?;
     parsear_total(&json).ok_or_else(|| {
@@ -178,6 +184,187 @@ fn consultar(subir: bool) -> Result<u64, String> {
             "respuesta rara del contador".to_string()
         }
     })
+}
+
+
+// --- Juegos de la semana: solo nombres, sin usuario ---
+//
+// Al jugar se anota localmente (juegos-semana.txt en la carpeta de
+// datos) semana ISO + carpeta + archivo, sin duplicados. Al abrir,
+// en segundo plano, se mandan los juegos de semanas ya terminadas:
+// un incremento a un contador CounterAPI por juego y semana
+// (juego-2026-w52-nes-tetris). No va nombre de usuario, correo ni
+// identificador de instalacion. Apagado el contador (Nube, U) no se
+// anota ni se manda nada. Si falla la red, la entrada se queda y se
+// reintenta en la siguiente apertura; lo ya enviado se borra del
+// archivo, asi no se duplica.
+
+// Ano civil de un dia contado desde 1970-01-01 (algoritmo de Hinnant).
+fn ano_civil(dias: i64) -> i64 {
+    let z = dias + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
+    yoe + era * 400 + if mes <= 2 { 1 } else { 0 }
+}
+
+fn dias_desde_civil(ano: i64, mes: u32, dia: u32) -> i64 {
+    let y = if mes <= 2 { ano - 1 } else { ano };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if mes > 2 { mes - 3 } else { mes + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + dia as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+// Semana ISO (ano ISO, semana 1-53) de un dia desde 1970-01-01.
+fn semana_iso(dias: i64) -> (i64, u32) {
+    // 1970-01-01 fue jueves; dia ISO lunes=1 .. domingo=7.
+    let dia_iso = (dias + 3).rem_euclid(7) + 1;
+    let jueves = dias + (4 - dia_iso);
+    let ano = ano_civil(jueves);
+    let semana = ((jueves - dias_desde_civil(ano, 1, 1)) / 7 + 1) as u32;
+    (ano, semana)
+}
+
+fn semana_actual() -> String {
+    // UTC: el corte de semana puede correrse unas horas segun la
+    // zona horaria; para un conteo semanal anonimo no importa.
+    let segundos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (ano, semana) = semana_iso(segundos.div_euclid(86_400));
+    format!("{ano:04}-W{semana:02}")
+}
+
+// Slug seguro para nombre de contador: minusculas ASCII, acentos
+// plegados, todo lo demas guion, sin guiones repetidos ni al borde.
+fn slug(texto: &str) -> String {
+    let mut salida = String::new();
+    for ch in texto.chars() {
+        let base = match ch {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            otro => otro,
+        };
+        if base.is_ascii_alphanumeric() {
+            salida.push(base.to_ascii_lowercase());
+        } else if !salida.is_empty() && !salida.ends_with('-') {
+            salida.push('-');
+        }
+    }
+    salida.trim_end_matches('-').to_string()
+}
+
+fn nombre_contador_juego(semana: &str, carpeta: &str, archivo: &str) -> String {
+    let consola = carpeta.rsplit('/').next().unwrap_or(carpeta);
+    let juego = archivo.rsplit_once('.').map(|(s, _)| s).unwrap_or(archivo);
+    let mut nombre = format!(
+        "juego-{}-{}-{}",
+        semana.to_ascii_lowercase(),
+        slug(consola),
+        slug(juego)
+    );
+    nombre.truncate(90);
+    nombre.trim_end_matches('-').to_string()
+}
+
+fn ruta_juegos_semana() -> std::path::PathBuf {
+    if let Ok(ruta) = std::env::var("OXIDO_JUEGOS_SEMANA") {
+        if !ruta.is_empty() {
+            return std::path::PathBuf::from(ruta);
+        }
+    }
+    crate::rutas::en_datos("juegos-semana.txt")
+}
+
+fn guardar_juegos_semana(lineas: &[String]) {
+    let destino = ruta_juegos_semana();
+    let temporal = destino.with_extension("txt.tmp");
+    let texto: String = lineas.iter().map(|l| format!("{l}\n")).collect();
+    if std::fs::write(&temporal, texto).is_ok() {
+        std::fs::rename(&temporal, &destino).ok();
+    }
+}
+
+// Agrega la entrada si no estaba; devuelve si cambio la lista.
+fn agregar_entrada(lineas: &mut Vec<String>, entrada: String) -> bool {
+    if lineas.contains(&entrada) {
+        false
+    } else {
+        lineas.push(entrada);
+        true
+    }
+}
+
+// Anota un juego jugado esta semana. Solo si el contador esta
+// prendido: apagado no se anota ni se manda nada.
+pub fn registrar_juego(carpeta: &str, archivo: &str) {
+    if leer_clave("contador").map(|v| v == "no").unwrap_or(false) {
+        return;
+    }
+    let entrada = format!("{}\t{carpeta}\t{archivo}", semana_actual());
+    let mut lineas: Vec<String> = std::fs::read_to_string(ruta_juegos_semana())
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if agregar_entrada(&mut lineas, entrada) {
+        guardar_juegos_semana(&lineas);
+    }
+}
+
+// Manda los juegos de semanas terminadas, uno por contador. Lo
+// enviado sale del archivo; lo que falla se queda para reintentar.
+fn enviar_juegos_pendientes() -> usize {
+    if leer_clave("contador").map(|v| v == "no").unwrap_or(false) || !configurado() {
+        return 0;
+    }
+    let actual = semana_actual();
+    let lineas: Vec<String> = std::fs::read_to_string(ruta_juegos_semana())
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut quedan: Vec<String> = Vec::new();
+    let mut enviados = 0;
+    for linea in lineas {
+        let partes: Vec<&str> = linea.split('\t').collect();
+        if partes.len() != 3 {
+            continue; // linea rara: se descarta, no se manda
+        }
+        let (semana, carpeta, archivo) = (partes[0], partes[1], partes[2]);
+        if semana >= actual.as_str() {
+            quedan.push(linea); // semana en curso: se manda al terminar
+            continue;
+        }
+        let nombre = nombre_contador_juego(semana, carpeta, archivo);
+        match consultar_nombre(&nombre, true) {
+            Ok(_) => enviados += 1,
+            Err(_) => quedan.push(linea),
+        }
+    }
+    guardar_juegos_semana(&quedan);
+    enviados
+}
+
+// En segundo plano al abrir: nunca bloquea la interfaz ni el juego.
+pub fn enviar_juegos_en_fondo() {
+    std::thread::spawn(|| {
+        enviar_juegos_pendientes();
+    });
 }
 
 // En segundo plano: si esta activo y aun no conto, cuenta una vez;
@@ -248,6 +435,7 @@ pub fn alternar(estado: Arc<Mutex<EstadoContador>>) {
     guardar_clave("contador", if activo { "si" } else { "no" });
     if activo {
         refrescar_en_fondo(estado);
+        enviar_juegos_en_fondo();
     }
 }
 
@@ -295,5 +483,37 @@ mod pruebas {
         assert_eq!(parsear_total(r#"{"count":7}"#), Some(7));
         assert_eq!(parsear_total(r#"{"code":"404","message":"Workspace not found"}"#), None);
         assert_eq!(parsear_total(""), None);
+    }
+
+    #[test]
+    fn semana_iso_correcta() {
+        assert_eq!(semana_iso(dias_desde_civil(2026, 12, 22)), (2026, 52));
+        assert_eq!(semana_iso(dias_desde_civil(2026, 12, 28)), (2026, 53));
+        assert_eq!(semana_iso(dias_desde_civil(2021, 1, 1)), (2020, 53));
+        assert_eq!(semana_iso(dias_desde_civil(2019, 12, 30)), (2020, 1));
+        assert_eq!(semana_iso(dias_desde_civil(1970, 1, 1)), (1970, 1));
+    }
+
+    #[test]
+    fn slug_y_nombre_de_contador() {
+        assert_eq!(slug("Pokémon Rojo (España)"), "pokemon-rojo-espana");
+        assert_eq!(slug("  Tetris  "), "tetris");
+        assert_eq!(
+            nombre_contador_juego("2026-W52", "juegos/nes", "Tetris.nes"),
+            "juego-2026-w52-nes-tetris"
+        );
+        assert_eq!(
+            nombre_contador_juego("2026-W52", "juegos/game-boy", "Pokémon Rojo.gb"),
+            "juego-2026-w52-game-boy-pokemon-rojo"
+        );
+    }
+
+    #[test]
+    fn entradas_sin_duplicados() {
+        let mut lineas: Vec<String> = Vec::new();
+        let entrada = "2026-W52\tjuegos/nes\tTetris.nes".to_string();
+        assert!(agregar_entrada(&mut lineas, entrada.clone()));
+        assert!(!agregar_entrada(&mut lineas, entrada));
+        assert_eq!(lineas.len(), 1);
     }
 }
