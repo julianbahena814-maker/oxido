@@ -308,24 +308,19 @@ public class MainActivity extends Activity {
         consolaActual = consola;
         pantallaCompleta();
         LinearLayout raiz = raizBase();
-        LinearLayout barra = new LinearLayout(this);
-        barra.setOrientation(LinearLayout.HORIZONTAL);
-        barra.setGravity(Gravity.CENTER_VERTICAL);
-        barra.setPadding(dp(14), dp(14), dp(14), dp(10));
         Button atras = boton("← Consolas");
+        atras.setSingleLine(true);
         atras.setOnClickListener(v -> mostrarCarrusel());
-        barra.addView(atras);
         ImageView arte = new ImageView(this);
         arte.setScaleType(ImageView.ScaleType.FIT_CENTER);
         Bitmap bmp = arteDe(consola[1]);
         if (bmp != null) arte.setImageBitmap(bmp);
         LinearLayout.LayoutParams lpArte = new LinearLayout.LayoutParams(dp(44), dp(44));
-        lpArte.setMargins(dp(12), 0, dp(4), 0);
-        barra.addView(arte, lpArte);
         TextView titulo = texto(consola[0], 23, TEXTO, true);
-        barra.addView(titulo);
-        barra.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        titulo.setSingleLine(true);
+        titulo.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Button agregar = boton("+ Agregar juegos");
+        agregar.setSingleLine(true);
         agregar.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*");
@@ -333,8 +328,42 @@ public class MainActivity extends Activity {
             i.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(i, PEDIR_JUEGOS);
         });
-        barra.addView(agregar);
-        raiz.addView(barra);
+        if (esVertical()) {
+            // Vertical: dos filas para que nada se corte a la derecha.
+            // Fila 1: Consolas y Agregar juegos; fila 2: icono y titulo.
+            LinearLayout barra = new LinearLayout(this);
+            barra.setOrientation(LinearLayout.VERTICAL);
+            barra.setPadding(dp(14), dp(14), dp(14), dp(10));
+            LinearLayout filaBotones = new LinearLayout(this);
+            filaBotones.setOrientation(LinearLayout.HORIZONTAL);
+            filaBotones.setGravity(Gravity.CENTER_VERTICAL);
+            filaBotones.addView(atras);
+            filaBotones.addView(new View(this),
+                                new LinearLayout.LayoutParams(0, 1, 1));
+            filaBotones.addView(agregar);
+            barra.addView(filaBotones);
+            LinearLayout filaTitulo = new LinearLayout(this);
+            filaTitulo.setOrientation(LinearLayout.HORIZONTAL);
+            filaTitulo.setGravity(Gravity.CENTER_VERTICAL);
+            filaTitulo.setPadding(0, dp(10), 0, 0);
+            lpArte.setMargins(0, 0, dp(8), 0);
+            filaTitulo.addView(arte, lpArte);
+            filaTitulo.addView(titulo, new LinearLayout.LayoutParams(0, -2, 1));
+            barra.addView(filaTitulo);
+            raiz.addView(barra);
+        } else {
+            // Horizontal: una fila, sobra ancho.
+            LinearLayout barra = new LinearLayout(this);
+            barra.setOrientation(LinearLayout.HORIZONTAL);
+            barra.setGravity(Gravity.CENTER_VERTICAL);
+            barra.setPadding(dp(14), dp(14), dp(14), dp(10));
+            barra.addView(atras);
+            lpArte.setMargins(dp(12), 0, dp(4), 0);
+            barra.addView(arte, lpArte);
+            barra.addView(titulo, new LinearLayout.LayoutParams(0, -2, 1));
+            barra.addView(agregar);
+            raiz.addView(barra);
+        }
 
         List<File> juegos = listarJuegos(consola[1]);
         if (juegos.isEmpty()) {
@@ -669,9 +698,12 @@ public class MainActivity extends Activity {
             float ly = vertical() ? h * 0.50f : u * .3f;
             zona(u * .35f, ly, u * 2.3f, ly + u * .95f, 1 << 10, "L");
             zona(w - u * 2.3f, ly, w - u * .35f, ly + u * .95f, 1 << 11, "R");
-            // SELECT / START abajo al centro
-            zona(w / 2 - u * 1.85f, h - u * .95f, w / 2 - u * .25f, h - u * .25f, 1 << 2, "SELECT");
-            zona(w / 2 + u * .25f, h - u * .95f, w / 2 + u * 1.85f, h - u * .25f, 1 << 3, "START");
+            // SELECT / START: en vertical van sobre la cruceta y los
+            // botones, en el espacio libre, para no encimarse con ellos;
+            // en horizontal abajo al centro, donde sobra ancho.
+            float sy = vertical() ? cy - u * 2.85f : h - u * .95f;
+            zona(w / 2 - u * 1.85f, sy, w / 2 - u * .25f, sy + u * .7f, 1 << 2, "SELECT");
+            zona(w / 2 + u * .25f, sy, w / 2 + u * 1.85f, sy + u * .7f, 1 << 3, "START");
             // MENU arriba al centro en horizontal, arriba a la derecha en vertical
             zonaMenu = vertical()
                 ? new RectF(w - u * 2.3f, u * .3f, w - u * .35f, u * 1.25f)
