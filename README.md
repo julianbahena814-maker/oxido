@@ -113,7 +113,17 @@ externos conservan la licencia de cada proyecto.
   notas, retos, favoritos, recientes y opciones de núcleo, en la
   carpeta `Oxido` de tu Drive. El remoto `oxido` se crea con scope
   `drive.file`, así que solo puede tocar los archivos que la propia
-  app sube.
+  app sube. El panel muestra con qué cuenta se inició sesión
+  (nombre y correo) para confirmar que es la tuya.
+- **Contador anónimo** (automático, se apaga en `U`): al abrir, la
+  app manda una sola petición en su vida que suma 1 a un contador
+  gratuito, sin nombre, correo ni identificador y sin preguntar.
+  Activarlo requiere la cuenta gratuita del dueño en CounterAPI;
+  ver `CONTADOR.md`.
+- **Orden de consolas**: el orden original es por fama (PS2, DS,
+  Game Boy, PS1, Wii... Jaguar al final), con las consolas sin juegos
+  después de las que sí tienen. En el menú `O` se reordena a gusto y
+  `R` restablece el orden por fama.
 - **Logros RetroAchievements** (`T` dentro del juego): con
   [rcheevos](https://github.com/RetroAchievements/rcheevos) 12.5
   (externo, MIT; ver `externo/rcheevos/LICENSE`). Cada quien entra con

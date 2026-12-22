@@ -8,6 +8,7 @@
 // nunca borra nada en ningun lado. Se sincronizan guardados, notas,
 // retos, favoritos, recientes y opciones de nucleo. No juegos ni
 // portadas (pesan y cada quien pone los suyos).
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -234,5 +235,151 @@ mod pruebas {
     fn remotos_se_parsean() {
         assert_eq!(parsear_remotos("oxido:\notro:\n"), vec!["oxido", "otro"]);
         assert!(parsear_remotos("").is_empty());
+    }
+}
+
+// Nombre y correo de la cuenta conectada, para que se vea con quien
+// se inicio sesion. Se le pregunta a la API de Drive (about) con el
+// token que rclone ya guardo; el token nunca se muestra ni se guarda
+// en ningun log, solo viaja en la cabecera de la peticion a Google.
+pub fn cuenta() -> Option<(String, String)> {
+    let rclone = ruta_rclone()?;
+    if !remotos().iter().any(|r| r == REMOTO) {
+        return None;
+    }
+    // rclone refresca el token si ya vencio; sin esto la peticion
+    // podria salir con un token viejo y Google la rechazaria.
+    let _ = Command::new(&rclone)
+        .args(["about", &format!("{REMOTO}:")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let token = token_guardado(&rclone)?;
+    let mut hijo = Command::new("curl")
+        .args([
+            "-s",
+            "--max-time",
+            "15",
+            "-K",
+            "-",
+            "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut entrada) = hijo.stdin.take() {
+        // Por stdin, no en los argumentos: que no se vea en procesos.
+        let _ = writeln!(entrada, "header = \"Authorization: Bearer {token}\"");
+    }
+    let salida = hijo.wait_with_output().ok()?;
+    if !salida.status.success() {
+        return None;
+    }
+    parsear_cuenta(&String::from_utf8_lossy(&salida.stdout))
+}
+
+// Lee el access_token del remoto en el archivo de config de rclone.
+fn token_guardado(rclone: &PathBuf) -> Option<String> {
+    let mut rutas: Vec<PathBuf> = Vec::new();
+    if let Ok(salida) = Command::new(rclone).args(["config", "file"]).output() {
+        if salida.status.success() {
+            let texto = String::from_utf8_lossy(&salida.stdout);
+            if let Some(linea) = texto.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).last() {
+                rutas.push(PathBuf::from(linea));
+            }
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        rutas.push(PathBuf::from(home).join(".config/rclone/rclone.conf"));
+    }
+    for ruta in rutas {
+        if let Ok(texto) = std::fs::read_to_string(&ruta) {
+            if let Some(token) = extraer_token(&texto, REMOTO) {
+                return Some(token);
+            }
+        }
+    }
+    None
+}
+
+fn extraer_token(config: &str, remoto: &str) -> Option<String> {
+    let mut en_seccion = false;
+    for linea in config.lines() {
+        let linea = linea.trim();
+        if linea.starts_with('[') && linea.ends_with(']') {
+            en_seccion = &linea[1..linea.len() - 1] == remoto;
+            continue;
+        }
+        if en_seccion {
+            if let Some((clave, valor)) = linea.split_once('=') {
+                if clave.trim() == "token" {
+                    return valor_json(valor.trim(), "access_token");
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parsear_cuenta(json: &str) -> Option<(String, String)> {
+    let nombre = valor_json(json, "displayName")?;
+    let correo = valor_json(json, "emailAddress").unwrap_or_default();
+    if nombre.trim().is_empty() && correo.trim().is_empty() {
+        None
+    } else {
+        Some((nombre, correo))
+    }
+}
+
+// Saca el valor de "clave":"valor" de un JSON sencillo, con escapes.
+fn valor_json(json: &str, clave: &str) -> Option<String> {
+    let patron = format!("\"{clave}\"");
+    let pos = json.find(&patron)? + patron.len();
+    let resto = json[pos..].trim_start();
+    let resto = resto.strip_prefix(':')?.trim_start();
+    let resto = resto.strip_prefix('"')?;
+    let mut valor = String::new();
+    let mut caracteres = resto.chars();
+    while let Some(c) = caracteres.next() {
+        match c {
+            '"' => return Some(valor),
+            '\\' => match caracteres.next()? {
+                'n' => valor.push('\n'),
+                't' => valor.push('\t'),
+                'r' => valor.push('\r'),
+                'u' => {
+                    let hex: String = caracteres.by_ref().take(4).collect();
+                    let codigo = u32::from_str_radix(&hex, 16).ok()?;
+                    valor.push(char::from_u32(codigo).unwrap_or('?'));
+                }
+                otro => valor.push(otro),
+            },
+            otro => valor.push(otro),
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod pruebas_cuenta {
+    use super::*;
+
+    #[test]
+    fn cuenta_se_parsea() {
+        let json = r#"{"user":{"displayName":"Jose Julian","emailAddress":"a@b.com"}}"#;
+        assert_eq!(
+            parsear_cuenta(json),
+            Some(("Jose Julian".to_string(), "a@b.com".to_string()))
+        );
+        assert_eq!(parsear_cuenta("{}"), None);
+    }
+
+    #[test]
+    fn token_se_extrae_solo_de_su_remoto() {
+        let config = "[otro]\ntoken = {\"access_token\":\"malo\"}\n[oxido]\ntype = drive\ntoken = {\"access_token\":\"bueno\",\"expiry\":\"x\"}\n";
+        assert_eq!(extraer_token(config, "oxido"), Some("bueno".to_string()));
+        assert_eq!(extraer_token(config, "noesta"), None);
     }
 }

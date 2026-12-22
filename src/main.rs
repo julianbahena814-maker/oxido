@@ -1,3 +1,4 @@
+mod contador;
 mod extras;
 mod gpu;
 mod juego;
@@ -242,6 +243,14 @@ fn glifo(c: char) -> [&'static str; 7] {
         '8' => ["01110","10001","10001","01110","10001","10001","01110"],
         '9' => ["01110","10001","10001","01111","00001","00010","01100"],
         '+' => ["00000","00100","00100","01110","00100","00100","00000"],
+        '@' => ["01110","10001","10111","10101","10110","10000","01110"],
+        ':' => ["00000","01100","01100","00000","01100","01100","00000"],
+        '(' => ["00010","00100","01000","01000","01000","00100","00010"],
+        ')' => ["01000","00100","00010","00010","00010","00100","01000"],
+        '_' => ["00000","00000","00000","00000","00000","00000","11111"],
+        ',' => ["00000","00000","00000","00000","01100","01100","01000"],
+        '=' => ["00000","00000","11111","00000","11111","00000","00000"],
+        '?' => ["01110","10001","00010","00100","00100","00000","00100"],
         '-' => ["00000","00000","00000","01110","00000","00000","00000"],
         '.' => ["00000","00000","00000","00000","00000","01100","01100"],
         '/' => ["00001","00001","00010","00100","01000","10000","10000"],
@@ -304,34 +313,36 @@ struct Consola {
 }
 
 fn cargar_consolas() -> Vec<Consola> {
+    // Orden original por fama (ventas y reconocimiento, aprox):
+    // PS2, DS, Game Boy, PS1, Wii... hasta Jaguar al final.
     // Lista fija: cargar los nucleos solo para leer su nombre dejaba
     // estado interno y luego el juego se caia al cargar de nuevo.
     // Cada consola trae su cadena de respaldo por si el preferido no carga.
     let conocidas: [(&str, &str, &[(&str, &str)]); 25] = [
+        ("PlayStation 2", "juegos/ps2", &[("play_libretro", "Play!")]),
+        ("Nintendo DS", "juegos/nds", &[("melonds_libretro", "melonDS")]),
         ("Game Boy", "juegos/gameboy", &[("gambatte_libretro", "Gambatte"), ("boytacean_libretro", "Boytacean")]),
+        ("PlayStation", "juegos/psx", &[("mednafen_psx_libretro", "Beetle PSX")]),
+        ("Nintendo Wii", "juegos/wii", &[("dolphin_libretro", "Dolphin")]),
         ("Game Boy Advance", "juegos/gba", &[("mgba_libretro", "mGBA")]),
+        ("PlayStation Portable", "juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
+        ("Nintendo 3DS", "juegos/3ds", &[("citra_libretro", "Citra")]),
         ("Nintendo Entertainment System", "juegos/nes", &[("rustynes_libretro", "RustyNES"), ("mesen_libretro", "Mesen")]),
         ("Super Nintendo Entertainment System", "juegos/snes", &[("bsnes_libretro", "bsnes")]),
-        ("Sega Genesis", "juegos/genesis", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
+        ("Atari 2600", "juegos/atari2600", &[("stella2014_libretro", "Stella")]),
         ("Nintendo 64", "juegos/n64", &[("parallel_n64_libretro", "ParaLLEl N64"), ("mupen64plus_next_libretro", "Mupen64Plus-Next")]),
-        ("PlayStation", "juegos/psx", &[("mednafen_psx_libretro", "Beetle PSX")]),
-        ("PlayStation Portable", "juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
-        ("Nintendo DS", "juegos/nds", &[("melonds_libretro", "melonDS")]),
+        ("Sega Genesis", "juegos/genesis", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
+        ("Arcade", "juegos/arcade", &[("mame_libretro", "MAME")]),
+        ("Microsoft Xbox", "juegos/xbox", &[("xemu_libretro", "xemu")]),
         ("Nintendo GameCube", "juegos/gamecube", &[("dolphin_libretro", "Dolphin")]),
-        ("Nintendo Wii", "juegos/wii", &[("dolphin_libretro", "Dolphin")]),
+        ("PlayStation Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
+        ("Nintendo Wii U", "juegos/wiiu", &[("cemu_libretro", "Cemu")]),
+        ("Sega Game Gear", "juegos/gamegear", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
         ("Sega Dreamcast", "juegos/dreamcast", &[("flycast_libretro", "Flycast")]),
         ("Sega Saturn", "juegos/saturn", &[("yabause_libretro", "Yabause")]),
-        ("Arcade", "juegos/arcade", &[("mame_libretro", "MAME")]),
         ("NEC PC Engine", "juegos/pce", &[("mednafen_pce_libretro", "Beetle PCE")]),
-        ("Nintendo 3DS", "juegos/3ds", &[("citra_libretro", "Citra")]),
-        ("Atari 2600", "juegos/atari2600", &[("stella2014_libretro", "Stella")]),
-        ("Sega Game Gear", "juegos/gamegear", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
         ("SNK Neo Geo", "juegos/neogeo", &[("fbneo_libretro", "FinalBurn Neo"), ("mame_libretro", "MAME")]),
         ("Bandai WonderSwan", "juegos/wonderswan", &[("mednafen_wswan_libretro", "Beetle WonderSwan")]),
-        ("PlayStation 2", "juegos/ps2", &[("play_libretro", "Play!")]),
-        ("Microsoft Xbox", "juegos/xbox", &[("xemu_libretro", "xemu")]),
-        ("Nintendo Wii U", "juegos/wiiu", &[("cemu_libretro", "Cemu")]),
-        ("PlayStation Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
         ("Atari Jaguar", "juegos/jaguar", &[("virtualjaguar_libretro", "Virtual Jaguar"), ("mame_libretro", "MAME")]),
     ];
     // Favoritos va primero, a la izquierda de Game Boy: no es una
@@ -374,20 +385,33 @@ fn cargar_consolas() -> Vec<Consola> {
         }
     }
     // Orden elegido por el usuario (menu O): config orden=gameboy,nes,...
-    // Favoritos siempre primero; las no listadas quedan al final.
+    // Favoritos y Recientes siempre primero; las no listadas al final.
+    // Sin orden guardado manda el original: fama, pero las consolas
+    // sin juegos bajan despues de las que si tienen (mayor ocupacion).
+    let mut orden_usuario: Vec<String> = Vec::new();
     if let Ok(texto) = std::fs::read_to_string(rutas::en_datos("config.txt")) {
         for linea in texto.lines() {
             if let Some((clave, valor)) = linea.split_once('=') {
-                if clave.trim() == "orden" {
-                    let orden: Vec<&str> = valor.split(',').map(|v| v.trim()).collect();
-                    let pos = |c: &Consola| {
-                        let corto = c.carpeta.trim_start_matches("juegos/");
-                        orden.iter().position(|o| *o == corto).unwrap_or(usize::MAX)
-                    };
-                    lista[2..].sort_by_key(|c| pos(c));
+                if clave.trim() == "orden" && !valor.trim().is_empty() {
+                    orden_usuario = valor.split(',').map(|v| v.trim().to_string()).collect();
                 }
             }
         }
+    }
+    if orden_usuario.is_empty() {
+        // sort_by_key es estable: dentro de cada grupo queda la fama.
+        lista[2..].sort_by_key(|c| {
+            let con_juegos = std::fs::read_dir(rutas::en_base(c.carpeta))
+                .map(|mut e| e.any(|x| x.map(|x| x.path().is_file()).unwrap_or(false)))
+                .unwrap_or(false);
+            if con_juegos { 0 } else { 1 }
+        });
+    } else {
+        let pos = |c: &Consola| {
+            let corto = c.carpeta.trim_start_matches("juegos/");
+            orden_usuario.iter().position(|o| o == corto).unwrap_or(usize::MAX)
+        };
+        lista[2..].sort_by_key(|c| pos(c));
     }
     lista
 }
@@ -494,7 +518,7 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("NOTES / GUIDE", "N"), ("OCR TRANSLATE", "L"),
          ("ACCESSIBILITY", "G"), ("CHALLENGES / ONLINE", "J / P"),
          ("CORE OPTIONS (GAME)", "O"), ("ACHIEVEMENTS RA (GAME)", "T"),
-         ("CLOUD DRIVE (CAROUSEL)", "U")]
+         ("CLOUD + COUNTER (CAROUSEL)", "U")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURA+FOTO", "5"),
          ("CARGAR RANURA+FOTO", "8"), ("GUARDAR INTERNO A DISCO", "6"),
@@ -510,7 +534,7 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("NOTAS / GUIA", "N"), ("OCR TRADUCIR", "L"),
          ("ACCESIBILIDAD", "G"), ("RETOS / ONLINE", "J / P"),
          ("OPCIONES NUCLEO (JUEGO)", "O"), ("LOGROS RA (JUEGO)", "T"),
-         ("NUBE DRIVE (CARRUSEL)", "U")]
+         ("NUBE + CONTADOR (CARRUSEL)", "U")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
         let y = 208 + i as i32 * 14;
@@ -661,6 +685,20 @@ fn rectangulo_i(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, color: u32
             }
         }
     }
+}
+
+// Nombre/correo de la cuenta a mayusculas sin acentos, que es lo que
+// la fuente 5x7 sabe dibujar.
+fn texto_pantalla(texto: &str) -> String {
+    texto.chars().map(|c| match c {
+        'á' | 'à' | 'ä' | 'Á' | 'À' | 'Ä' => 'A',
+        'é' | 'è' | 'ë' | 'É' | 'È' | 'Ë' => 'E',
+        'í' | 'ì' | 'ï' | 'Í' | 'Ì' | 'Ï' => 'I',
+        'ó' | 'ò' | 'ö' | 'Ó' | 'Ò' | 'Ö' => 'O',
+        'ú' | 'ù' | 'ü' | 'Ú' | 'Ù' | 'Ü' => 'U',
+        'ñ' | 'Ñ' => 'N',
+        otro => otro.to_ascii_uppercase(),
+    }).collect()
 }
 
 fn dibujar_texto_i(buffer: &mut [u32], x: i32, y: i32, escala: usize, color: u32, texto: &str) {
@@ -2250,12 +2288,25 @@ fn main() {
                 Ok(m) => println!("NUBE_OK {m}"),
                 Err(e) => println!("NUBE_ERROR {e}"),
             },
+            "--nube-cuenta" => match nube::cuenta() {
+                Some((nombre, correo)) => println!("CUENTA {nombre} {correo}"),
+                None => println!("CUENTA sin_sesion"),
+            },
             "--nube-bajar" => match nube::sincronizar_bloqueante(false) {
                 Ok(m) => println!("NUBE_OK {m}"),
                 Err(e) => println!("NUBE_ERROR {e}"),
             },
-            _ => println!("NUBE_ERROR uso: --nube-estado|--nube-subir|--nube-bajar"),
+            _ => println!("NUBE_ERROR uso: --nube-estado|--nube-cuenta|--nube-subir|--nube-bajar"),
         }
+        return;
+    }
+    // Contador anonimo headless: --contador-estado
+    if args.len() == 2 && args[1] == "--contador-estado" {
+        println!("{}", contador::estado_texto());
+        return;
+    }
+    if args.len() == 2 && args[1] == "--contador-activar" {
+        println!("{}", contador::activar_bloqueante());
         return;
     }
     // Logros headless: --logros-estado (sin tocar la cuenta de nadie)
@@ -2535,10 +2586,18 @@ fn main() {
     let mut en_nube = false;
     let mut nube_sel: usize = 0;
     let nube_estado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    // Cuenta de Drive conectada (nombre/correo), se busca al abrir U.
+    let nube_cuenta = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let mut nube_cuenta_pedida = false;
+    // Contador anonimo automatico: cuenta una vez al abrir, sin
+    // preguntar. Se apaga en el menu Nube (U).
+    let contador_estado = std::sync::Arc::new(std::sync::Mutex::new(contador::cargar()));
+    contador::refrescar_en_fondo(contador_estado.clone());
     let mut descarga_sel: usize = 0;
     let mut descarga_marcadas = [true, false, false, false, false];
     let mut descarga_todas = true;
     let descarga_estado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let descarga_progreso = std::sync::Arc::new(std::sync::Mutex::new((0usize, 0usize)));
     let mut tema_sel = indice_tema_actual();
     let mut tema_previo = indice_tema_actual();
     let _t_con_flecha = false; // FIXME: Eliminar en refactor futura.
@@ -2785,7 +2844,6 @@ fn main() {
             if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
                 || ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.volver
             {
-                guardar_orden_consolas(&consolas);
                 seleccion = orden_sel;
                 desplazamiento = seleccion as f32;
                 en_orden = false;
@@ -2801,9 +2859,29 @@ fn main() {
             blip_menu(880.0);
         }
         if en_descargas {
-            // Filas: 0..4 que descargar, 5 alcance, 6 DESCARGAR
+            // Filas: 0..4 que descargar, 5 alcance, 6 DESCARGAR.
+            // A marca todo, N nada; flechas laterales marcan/cambian.
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && descarga_sel < 6 { descarga_sel += 1; }
             if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && descarga_sel > 0 { descarga_sel -= 1; }
+            if ventana.is_key_pressed(Key::A, KeyRepeat::No) {
+                descarga_marcadas = [true; 5];
+                blip_menu(990.0);
+            }
+            if ventana.is_key_pressed(Key::N, KeyRepeat::No) {
+                descarga_marcadas = [false; 5];
+                blip_menu(660.0);
+            }
+            if ventana.is_key_pressed(Key::Left, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Right, KeyRepeat::No)
+                || nav.izquierda || nav.derecha
+            {
+                match descarga_sel {
+                    0..=4 => descarga_marcadas[descarga_sel] = !descarga_marcadas[descarga_sel],
+                    5 => descarga_todas = !descarga_todas,
+                    _ => {}
+                }
+                blip_menu(880.0);
+            }
             if ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
                 || ventana.is_key_pressed(Key::Space, KeyRepeat::No) || nav.confirmar
             {
@@ -2820,6 +2898,8 @@ fn main() {
                                 .filter(|c| c != "favoritos")
                         };
                         let estado = descarga_estado.clone();
+                        let progreso = descarga_progreso.clone();
+                        if let Ok(mut pr) = progreso.lock() { *pr = (0, elegidos.len()); }
                         let ya = estado.lock().map(|e| e.starts_with("DESCARGANDO")).unwrap_or(false);
                         if elegidos.is_empty() {
                             if let Ok(mut e) = estado.lock() { *e = "ELIGE AL MENOS UNA".into(); }
@@ -2835,12 +2915,14 @@ fn main() {
                                     if let Ok(mut e) = estado.lock() {
                                         *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, elegidos.len());
                                     }
+                                    if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
                                     let mut cmd = std::process::Command::new(dir.join(bin));
                                     cmd.current_dir(rutas::base());
                                     if let Some(f) = &filtro { cmd.arg(f); }
                                     let _ = cmd.output();
                                     hechos += 1;
                                 }
+                                if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
                                 if let Ok(mut e) = estado.lock() {
                                     *e = format!("LISTO: {} DESCARGA(S) TERMINADA(S)", hechos);
                                 }
@@ -2863,9 +2945,26 @@ fn main() {
             en_nube = true;
             nube_sel = 0;
             blip_menu(880.0);
+            // Confirmar con que cuenta se inicio sesion (nombre/correo)
+            // y traer el total del contador si esta activo.
+            if !nube_cuenta_pedida && nube::estado() == nube::EstadoNube::Listo {
+                nube_cuenta_pedida = true;
+                let destino = nube_cuenta.clone();
+                std::thread::spawn(move || {
+                    let texto = match nube::cuenta() {
+                        Some((nombre, correo)) if !correo.is_empty() => {
+                            format!("SESION: {} ({})", texto_pantalla(&nombre), texto_pantalla(&correo))
+                        }
+                        Some((nombre, _)) => format!("SESION: {}", texto_pantalla(&nombre)),
+                        None => "SESION: NO SE PUDO LEER TU CUENTA".to_string(),
+                    };
+                    if let Ok(mut e) = destino.lock() { *e = texto; }
+                });
+            }
+            contador::refrescar_en_fondo(contador_estado.clone());
         }
         if en_nube {
-            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && nube_sel < 2 { nube_sel += 1; }
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && nube_sel < 3 { nube_sel += 1; }
             if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && nube_sel > 0 { nube_sel -= 1; }
             if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
                 match nube_sel {
@@ -2873,9 +2972,14 @@ fn main() {
                         let mensaje = nube::abrir_login()
                             .unwrap_or_else(|e| e);
                         if let Ok(mut e) = nube_estado.lock() { *e = mensaje; }
+                        // Al volver a abrir U se relee la cuenta, por si
+                        // el login cambio de cuenta.
+                        nube_cuenta_pedida = false;
+                        if let Ok(mut e) = nube_cuenta.lock() { e.clear(); }
                     }
                     1 => nube::sincronizar_en_fondo(true, nube_estado.clone()),
-                    _ => nube::sincronizar_en_fondo(false, nube_estado.clone()),
+                    2 => nube::sincronizar_en_fondo(false, nube_estado.clone()),
+                    _ => contador::alternar(contador_estado.clone()),
                 }
                 blip_menu(990.0);
             }
@@ -4573,7 +4677,7 @@ fn main() {
                     dibujar_texto_i(&mut buffer, x + 400, y, 2, tema().texto_ventana, "<>");
                 }
             }
-            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER GRAB/DROP  R RESET  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER AGARRAR/SOLTAR  R RESTABLECER  BORRAR VOLVER" });
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER GRAB/DROP  R FAME ORDER  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER AGARRAR/SOLTAR  R ORDEN POR FAMA  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -4583,47 +4687,92 @@ fn main() {
             dibujar_texto(&mut buffer, 118, 95, 3, tema().texto,
                 if ingles { "CHOOSE WHAT TO DOWNLOAD" } else { "ELIGE QUE DESCARGAR" });
             ventana_vintage(&mut buffer, 240, 132, 800, 500, if ingles { "DOWNLOADS" } else { "DESCARGAS" }, true);
+            let elegidas = descarga_marcadas.iter().filter(|m| **m).count();
+            let consola_actual = consolas.get(seleccion)
+                .map(|c| c.nombre.to_uppercase()).unwrap_or_default();
+            dibujar_texto_i(&mut buffer, 310, 156, 2, tema().acento, &format!(
+                "{} {} - {}",
+                elegidas,
+                if ingles { "OF 5 CHOSEN" } else { "DE 5 ELEGIDAS" },
+                if descarga_todas {
+                    if ingles { "ALL CONSOLES".to_string() } else { "TODAS LAS CONSOLAS".to_string() }
+                } else { consola_actual.clone() }));
             let items: [(&str, &str); 5] = if ingles {
-                [("BOX COVERS", "COVERS FOR YOUR GAMES"), ("MISSING COVERS", "HACKS AND RARE GAMES"),
-                 ("GAME DATA", "YEAR GENRE DEVELOPER PLAYERS"), ("TITLES", "TITLE LISTS"),
+                [("BOX COVERS", "BOX ART FOR YOUR GAMES"), ("MISSING COVERS", "HACKS AND RARE GAMES"),
+                 ("GAME DATA", "YEAR GENRE DEVELOPER PLAYERS"), ("TITLES", "CLEAN TITLE LISTS"),
                  ("CHEATS", "CHEAT CODES PER GAME")]
             } else {
                 [("PORTADAS", "CAJAS DE TUS JUEGOS"), ("PORTADAS FALTANTES", "HACKS Y JUEGOS RAROS"),
-                 ("DATOS DE JUEGOS", "ANO GENERO DESARROLLADOR JUGADORES"), ("TITULOS", "LISTAS DE TITULOS"),
+                 ("DATOS DE JUEGOS", "ANO GENERO DESARROLLADOR JUGADORES"), ("TITULOS", "LISTAS DE TITULOS LIMPIOS"),
                  ("TRUCOS", "CODIGOS POR JUEGO")]
             };
             for (i, (nombre, desc)) in items.iter().enumerate() {
-                let y = 168 + i as i32 * 52;
+                let y = 186 + i as i32 * 50;
                 if i == descarga_sel {
                     rectangulo_i(&mut buffer, 280, y - 8, 720, 46, tema().fila_seleccion);
                 }
+                // Casilla con borde completo y X si esta marcada
                 rectangulo_i(&mut buffer, 310, y, 30, 30, tema().cuerpo);
                 rectangulo_i(&mut buffer, 310, y, 30, 3, tema().borde);
+                rectangulo_i(&mut buffer, 310, y + 27, 30, 3, tema().borde);
+                rectangulo_i(&mut buffer, 310, y, 3, 30, tema().borde);
+                rectangulo_i(&mut buffer, 337, y, 3, 30, tema().borde);
                 if descarga_marcadas[i] {
                     dibujar_texto_i(&mut buffer, 318, y + 4, 3, tema().acento, "X");
                 }
                 dibujar_texto_i(&mut buffer, 365, y, 3, tema().texto_ventana, nombre);
                 dibujar_texto_i(&mut buffer, 365, y + 26, 2, tema().acento, desc);
+                dibujar_texto_i(&mut buffer, 920, y + 4, 3,
+                    if descarga_marcadas[i] { tema().acento } else { tema().texto_ventana },
+                    if descarga_marcadas[i] {
+                        if ingles { "YES" } else { "SI" }
+                    } else { "NO" });
             }
-            let y5 = 168 + 5 * 52;
+            let y5 = 186 + 5 * 50;
             if descarga_sel == 5 {
                 rectangulo_i(&mut buffer, 280, y5 - 8, 720, 46, tema().fila_seleccion);
             }
             let alcance = if descarga_todas {
-                if ingles { "SCOPE: ALL CONSOLES" } else { "ALCANCE: TODAS LAS CONSOLAS" }
-            } else if ingles { "SCOPE: CURRENT CONSOLE" } else { "ALCANCE: CONSOLA ACTUAL" };
-            dibujar_texto_i(&mut buffer, 310, y5 + 4, 3, tema().texto_ventana, alcance);
-            let y6 = 168 + 6 * 52;
-            if descarga_sel == 6 {
-                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().acento);
-            }
-            dibujar_texto_i(&mut buffer, 310, y6 + 4, 3, tema().texto_ventana,
-                if ingles { ">> DOWNLOAD SELECTED" } else { ">> DESCARGAR LO ELEGIDO" });
+                if ingles { "SCOPE: < ALL CONSOLES >".to_string() } else { "ALCANCE: < TODAS LAS CONSOLAS >".to_string() }
+            } else if ingles {
+                format!("SCOPE: < ONLY {} >", consola_actual)
+            } else {
+                format!("ALCANCE: < SOLO {} >", consola_actual)
+            };
+            dibujar_texto_i(&mut buffer, 310, y5 + 4, 3, tema().texto_ventana, &alcance);
+            let y6 = 186 + 6 * 50;
             let estado = descarga_estado.lock().map(|e| e.clone()).unwrap_or_default();
-            if !estado.is_empty() {
-                dibujar_texto_i(&mut buffer, 310, y6 + 38, 2, tema().acento, &estado);
+            let descargando = estado.starts_with("DESCARGANDO");
+            if descarga_sel == 6 && elegidas > 0 && !descargando {
+                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().acento);
+            } else if descarga_sel == 6 {
+                rectangulo_i(&mut buffer, 280, y6 - 8, 720, 46, tema().fila_seleccion);
             }
-            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER MARK  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER MARCAR  BORRAR VOLVER" });
+            dibujar_texto_i(&mut buffer, 310, y6 + 4, 3, tema().texto_ventana, &(
+                if descargando {
+                    if ingles { "DOWNLOADING... PLEASE WAIT".to_string() } else { "DESCARGANDO... ESPERA".to_string() }
+                } else if elegidas == 0 {
+                    if ingles { "CHOOSE AT LEAST ONE ABOVE".to_string() } else { "ELIGE AL MENOS UNA ARRIBA".to_string() }
+                } else if ingles {
+                    format!(">> DOWNLOAD SELECTED ({})", elegidas)
+                } else {
+                    format!(">> DESCARGAR LO ELEGIDO ({})", elegidas)
+                }));
+            if !estado.is_empty() {
+                for (i, linea) in envolver_texto(&estado, 58).iter().take(2).enumerate() {
+                    dibujar_texto_i(&mut buffer, 310, y6 + 42 + i as i32 * 20, 2, tema().acento, linea);
+                }
+            }
+            // Barra de progreso de la descarga en curso/terminada
+            let (hechos, total) = descarga_progreso.lock().map(|pr| *pr).unwrap_or((0, 0));
+            if total > 0 {
+                let ancho = 680i32;
+                rectangulo_i(&mut buffer, 310, y6 + 86, ancho, 12, tema().cuerpo);
+                rectangulo_i(&mut buffer, 310, y6 + 86, ancho * hechos as i32 / total as i32, 12, tema().acento);
+                dibujar_texto_i(&mut buffer, 310 + ancho + 12, y6 + 84, 2, tema().acento,
+                    &format!("{}/{}", hechos, total));
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER MARK  A ALL  N NONE  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER MARCAR  A TODO  N NADA  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -4651,34 +4800,69 @@ fn main() {
                     "CONECTADO: REMOTO OXIDO EN TU DRIVE".to_string()
                 },
             };
-            dibujar_texto_i(&mut buffer, 310, 168, 2, tema().acento, &linea_estado);
-            let items: [(&str, &str); 3] = if ingles {
-                [("SIGN IN WITH GOOGLE", "OPENS TERMINAL + BROWSER, YOUR ACCOUNT"),
-                 ("UPLOAD SAVES", "SAVES NOTES CHALLENGES FAVORITES OPTIONS"),
-                 ("DOWNLOAD SAVES", "BRINGS THEM FROM YOUR DRIVE, DELETES NOTHING")]
+            dibujar_texto_i(&mut buffer, 310, 156, 2, tema().acento, &linea_estado);
+            // Con que cuenta se inicio sesion: nombre y correo.
+            let cuenta = nube_cuenta.lock().map(|e| e.clone()).unwrap_or_default();
+            let linea_cuenta = if !cuenta.is_empty() {
+                cuenta.chars().take(58).collect::<String>()
+            } else if estado_nube == nube::EstadoNube::Listo {
+                if ingles { "ACCOUNT: CHECKING...".to_string() } else { "SESION: CONSULTANDO TU CUENTA...".to_string() }
             } else {
-                [("INICIAR SESION CON GOOGLE", "ABRE TERMINAL Y NAVEGADOR, TU CUENTA"),
-                 ("SUBIR GUARDADOS", "GUARDADOS NOTAS RETOS FAVORITOS OPCIONES"),
-                 ("BAJAR GUARDADOS", "LOS TRAE DE TU DRIVE, NO BORRA NADA")]
+                String::new()
+            };
+            if !linea_cuenta.is_empty() {
+                dibujar_texto_i(&mut buffer, 310, 178, 2, tema().texto_ventana, &linea_cuenta);
+            }
+            let contador = contador_estado.lock()
+                .map(|e| (e.activo, e.contado, e.total, e.mensaje.clone()))
+                .unwrap_or((false, false, None, String::new()));
+            let contador_desc = if !contador.0 {
+                if ingles { "OFF: NOTHING IS SENT".to_string() } else { "APAGADO: NO SE MANDA NADA".to_string() }
+            } else if let Some(total) = contador.2 {
+                if ingles { format!("ANONYMOUS USERS COUNTED: {}", total) }
+                else { format!("USUARIOS ANONIMOS CONTADOS: {}", total) }
+            } else if contador.1 {
+                if ingles { "YOU ALREADY COUNTED, ANONYMOUS".to_string() }
+                else { "YA CONTASTE, ANONIMO".to_string() }
+            } else if ingles {
+                "ON: COUNTS ONCE, NO NAME NO EMAIL".to_string()
+            } else {
+                "PRENDIDO: CUENTA 1 VEZ, SIN NOMBRE NI CORREO".to_string()
+            };
+            let items: Vec<(String, String)> = if ingles {
+                vec![("SIGN IN WITH GOOGLE".into(), "OPENS TERMINAL + BROWSER, YOUR ACCOUNT".into()),
+                 ("UPLOAD SAVES".into(), "SAVES NOTES CHALLENGES FAVORITES OPTIONS".into()),
+                 ("DOWNLOAD SAVES".into(), "BRINGS THEM FROM YOUR DRIVE, DELETES NOTHING".into()),
+                 (format!("ANONYMOUS COUNTER: {}", if contador.0 { "YES" } else { "NO" }), contador_desc)]
+            } else {
+                vec![("INICIAR SESION CON GOOGLE".into(), "ABRE TERMINAL Y NAVEGADOR, TU CUENTA".into()),
+                 ("SUBIR GUARDADOS".into(), "GUARDADOS NOTAS RETOS FAVORITOS OPCIONES".into()),
+                 ("BAJAR GUARDADOS".into(), "LOS TRAE DE TU DRIVE, NO BORRA NADA".into()),
+                 (format!("CONTADOR ANONIMO: {}", if contador.0 { "SI" } else { "NO" }), contador_desc)]
             };
             for (i, (nombre, desc)) in items.iter().enumerate() {
-                let y = 220 + i as i32 * 72;
+                let y = 214 + i as i32 * 62;
                 if i == nube_sel {
-                    rectangulo_i(&mut buffer, 280, y - 8, 720, 62, tema().fila_seleccion);
+                    rectangulo_i(&mut buffer, 280, y - 8, 720, 56, tema().fila_seleccion);
                 }
                 dibujar_texto_i(&mut buffer, 310, y, 3, tema().texto_ventana, nombre);
-                dibujar_texto_i(&mut buffer, 310, y + 30, 2, tema().acento, desc);
+                dibujar_texto_i(&mut buffer, 310, y + 28, 2, tema().acento, desc);
             }
-            dibujar_texto_i(&mut buffer, 310, 452, 2, tema().texto_ventana,
+            dibujar_texto_i(&mut buffer, 310, 470, 2, tema().texto_ventana,
                 if ingles { "EACH PERSON USES THEIR OWN DRIVE. FREE." }
                 else { "CADA QUIEN USA SU PROPIO DRIVE. GRATIS." });
-            dibujar_texto_i(&mut buffer, 310, 478, 2, tema().texto_ventana,
+            dibujar_texto_i(&mut buffer, 310, 492, 2, tema().texto_ventana,
                 if ingles { "ONLY FILES THIS APP UPLOADS ARE TOUCHED." }
                 else { "SOLO SE TOCAN LOS ARCHIVOS QUE SUBE ESTA APP." });
             let estado = nube_estado.lock().map(|e| e.clone()).unwrap_or_default();
-            if !estado.is_empty() {
-                for (i, linea) in envolver_texto(&estado, 62).iter().take(2).enumerate() {
-                    dibujar_texto_i(&mut buffer, 310, 516 + i as i32 * 22, 2, tema().acento, linea);
+            let mensaje = if !contador.3.is_empty() && nube_sel == 3 {
+                contador.3.clone()
+            } else {
+                estado
+            };
+            if !mensaje.is_empty() {
+                for (i, linea) in envolver_texto(&mensaje, 58).iter().take(2).enumerate() {
+                    dibujar_texto_i(&mut buffer, 310, 522 + i as i32 * 22, 2, tema().acento, linea);
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER DO IT  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER HACERLO  BORRAR VOLVER" });
