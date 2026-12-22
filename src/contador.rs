@@ -29,8 +29,8 @@ use std::sync::{Arc, Mutex};
 // contador.txt directo si existe. Tambien se puede poner sin
 // recompilar con contador_url=... en config.txt.
 const URL_SERVIDOR: &str = "";
-const WORKSPACE_PUBLICADO: &str = "";
-const TOKEN_PUBLICADO: &str = "";
+const WORKSPACE_PUBLICADO: &str = "oxido";
+const TOKEN_PUBLICADO: &str = "ut_eSKP5eww5im9R9EHWQcy40jBZX9XxLpzKtKOtQYM";
 const NOMBRE_CONTADOR: &str = "instalaciones";
 
 #[derive(Clone)]
