@@ -175,7 +175,8 @@ const TEMAS: [Tema; 11] = [
     },
 ];
 
-static TEMA_ACTUAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+// Tema predeterminado en instalacion limpia: GAME BOY VERDE (indice 2).
+static TEMA_ACTUAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
 
 fn tema() -> &'static Tema {
     &TEMAS[TEMA_ACTUAL.load(std::sync::atomic::Ordering::Relaxed) % TEMAS.len()]
@@ -2043,7 +2044,7 @@ fn leer_tema_config() -> usize {
             }
         }
     }
-    0
+    2 // sin config: GAME BOY VERDE
 }
 
 // minifb no tiene pantalla completa nativa: es una ventana sin bordes
@@ -3058,13 +3059,21 @@ fn main() {
                             std::thread::spawn(move || {
                                 let exe = std::env::current_exe().unwrap_or_default();
                                 let dir = exe.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                                // En desarrollo van junto al exe (target/release);
+                                // instalado van en herramientas/ de la base.
+                                let dir_herramientas = rutas::en_base("herramientas");
                                 let mut hechos = 0;
                                 for bin in &elegidos {
                                     if let Ok(mut e) = estado.lock() {
                                         *e = format!("DESCARGANDO {} ({}/{})", bin.to_uppercase(), hechos + 1, elegidos.len());
                                     }
                                     if let Ok(mut pr) = progreso.lock() { *pr = (hechos, elegidos.len()); }
-                                    let mut cmd = std::process::Command::new(dir.join(bin));
+                                    let ruta_bin = if dir.join(bin).exists() || dir.join(format!("{bin}.exe")).exists() {
+                                        dir.join(bin)
+                                    } else {
+                                        dir_herramientas.join(bin)
+                                    };
+                                    let mut cmd = std::process::Command::new(ruta_bin);
                                     cmd.current_dir(rutas::base());
                                     if let Some(f) = &filtro { cmd.arg(f); }
                                     let _ = cmd.output();

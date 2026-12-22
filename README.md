@@ -18,7 +18,8 @@ Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlaySt
 
 ## Características
 
-- Carrusel vintage con arte pixel de cada consola y 11 temas
+- Carrusel con arte pixel de cada consola y 11 temas (el
+  predeterminado en instalación limpia es **GAME BOY VERDE**)
   (`Ctrl+T` abre el menu de temas, o `T` + flechas para cambiar al
   instante; `T` sola no hace nada).
 - Sección **Favoritos** a la izquierda del carrusel, con los juegos
@@ -79,6 +80,17 @@ cargo build --release
 Los núcleos libretro (`.so` en Linux, `.dll` en Windows) van en
 `cores/` y los juegos en `juegos/<consola>/`. Las herramientas en
 Rust de `src/bin/` buscan portadas, títulos, datos y trucos.
+
+## Instalar (paquete)
+
+Linux: descomprime `Oxido-linux-x64.tar.gz`, entra a la carpeta
+`Oxido` y corre `./instalar.sh` (instala en `~/.local/share/oxido`
+sin sudo y crea el acceso en el menú de aplicaciones), o corre
+`./oxido` directo desde la carpeta. Windows: descomprime
+`Oxido-windows-x64.zip` y corre `instalar.ps1`, o `oxido.exe`
+directo. El paquete trae solo el emulador: sin juegos, sin
+guardados y sin núcleos; los núcleos libretro de tu sistema van
+en `cores/` (ver `CORES.md`) y tus juegos en `juegos/<consola>/`.
 
 ## Legal
 
