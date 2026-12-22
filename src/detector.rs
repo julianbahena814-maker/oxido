@@ -289,10 +289,25 @@ fn clasificar_zip(ruta: &Path) -> Clasificacion {
     let mut es_arcade = false;
     let mut es_nucleo = false;
     for i in 0..zip.len() {
-        let Ok(entrada) = zip.by_index(i) else { continue };
+        let Ok(mut entrada) = zip.by_index(i) else { continue };
         let nombre = entrada.name().replace('\\', "/").to_lowercase();
         if nombre.ends_with('/') {
             continue;
+        }
+        // Paquete de Oxido (trae su binario o instalador): no es
+        // juego, aunque adentro vayan README.md que parecian ROMs
+        // de Genesis por la extension .md.
+        let base = nombre.rsplit('/').next().unwrap_or("");
+        if matches!(
+            base,
+            "oxido.exe"
+                | "oxido"
+                | "instalar.bat"
+                | "instalar.ps1"
+                | "instalar.sh"
+                | "instalar oxido.desktop"
+        ) {
+            return Clasificacion::No;
         }
         if nombre.ends_with("eboot.bin") {
             es_vita = true;
@@ -312,7 +327,25 @@ fn clasificar_zip(ruta: &Path) -> Clasificacion {
             "n64" | "z64" | "v64" => Some("n64"),
             "nds" => Some("nds"),
             "3ds" | "cci" | "cia" => Some("3ds"),
-            "md" | "gen" | "smd" => Some("genesis"),
+            // .md dentro de zip: solo Genesis con cabecera SEGA
+            // real en 0x100; un README.md no cuenta.
+            "md" | "gen" | "smd" => {
+                let mut cabecera = vec![0u8; 0x104];
+                let mut leidos = 0usize;
+                while leidos < cabecera.len() {
+                    match entrada.read(&mut cabecera[leidos..]) {
+                        Ok(0) => break,
+                        Ok(n) => leidos += n,
+                        Err(_) => break,
+                    }
+                }
+                cabecera.truncate(leidos);
+                if en(&cabecera, 0x100, b"SEGA") {
+                    Some("genesis")
+                } else {
+                    None
+                }
+            }
             "gg" => Some("gamegear"),
             "a26" => Some("atari2600"),
             "pce" => Some("pce"),
@@ -770,6 +803,63 @@ mod pruebas {
         assert!(proyecto.join("Proyecto.nes").is_file());
         assert!(oculta.join("Oculto.nes").is_file());
 
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    fn zip_con(raiz: &Path, nombre_zip: &str, entradas: &[(&str, &[u8])]) -> PathBuf {
+        let ruta = raiz.join(nombre_zip);
+        let archivo = std::fs::File::create(&ruta).unwrap();
+        let mut zip = zip::ZipWriter::new(archivo);
+        use std::io::Write;
+        for (nombre, datos) in entradas {
+            zip.start_file(*nombre, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(datos).unwrap();
+        }
+        zip.finish().unwrap();
+        ruta
+    }
+
+    #[test]
+    fn zip_con_readme_md_no_es_genesis() {
+        let raiz = dir_temporal("zip-readme");
+        let ruta = zip_con(
+            &raiz,
+            "docs.zip",
+            &[
+                ("README.md", b"# Oxido\n"),
+                ("CORES.md", b"# Nucleos\n"),
+            ],
+        );
+        assert_eq!(clasificar(&ruta, &[], 1000), Clasificacion::No);
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    #[test]
+    fn zip_paquete_oxido_no_es_juego() {
+        let raiz = dir_temporal("zip-paquete");
+        let ruta = zip_con(
+            &raiz,
+            "Oxido-windows-x86_64.zip",
+            &[
+                ("Oxido/oxido.exe", b"MZ"),
+                ("Oxido/README.md", b"# Oxido\n"),
+                ("Oxido/instalar.bat", b"@echo off\n"),
+            ],
+        );
+        assert_eq!(clasificar(&ruta, &[], 1000), Clasificacion::No);
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    #[test]
+    fn zip_con_rom_md_sega_es_genesis() {
+        let raiz = dir_temporal("zip-genesis");
+        let rom = cabecera_con(0x100, b"SEGA MEGA DRIVE", 512);
+        let ruta = zip_con(&raiz, "sonic.zip", &[("sonic.md", &rom)]);
+        assert_eq!(
+            clasificar(&ruta, &[], 1000),
+            Clasificacion::Juego("genesis")
+        );
         let _ = std::fs::remove_dir_all(&raiz);
     }
 }
