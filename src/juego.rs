@@ -18,7 +18,12 @@ pub struct Frame {
 }
 
 pub static FRAME: Mutex<Option<Frame>> = Mutex::new(None);
-pub static BOTONES: Mutex<[bool; 16]> = Mutex::new([false; 16]);
+// Botones RetroPad por puerto (hasta 4 jugadores): el puerto 0 mezcla
+// teclado y mando 1, los demas son solo mando. EJES es el dispositivo
+// analogico libretro: [puerto][stick izquierdo/derecho][x/y], ya con
+// zona muerta y en rango -32768..32767.
+pub static BOTONES: Mutex<[[bool; 16]; 4]> = Mutex::new([[false; 16]; 4]);
+pub static EJES: Mutex<[[[i16; 2]; 2]; 4]> = Mutex::new([[[0; 2]; 2]; 4]);
 // Formato declarado por el nucleo con SET_PIXEL_FORMAT, como RetroArch:
 // 0 = 0RGB1555 (default libretro), 1 = XRGB8888, 2 = RGB565.
 // None = el nucleo no declaro nada; solo ahi se deduce del pitch.
@@ -127,21 +132,41 @@ unsafe extern "C" fn audio_batch(data: *const i16, frames: usize) -> usize {
 unsafe extern "C" fn input_poll() {
     hw::tomar_contexto();
 }
-unsafe extern "C" fn input_state(_puerto: c_uint, dispositivo: c_uint, _indice: c_uint, id: c_uint) -> i16 {
-    // Solo joypad (1); analogico (5) y demas quedan en 0 por ahora.
-    if dispositivo != 1 {
+unsafe extern "C" fn input_state(puerto: c_uint, dispositivo: c_uint, indice: c_uint, id: c_uint) -> i16 {
+    if puerto >= 4 {
         return 0;
     }
-    let botones = BOTONES.lock().unwrap();
-    if id == 256 {
-        // RETRO_DEVICE_ID_JOYPAD_MASK: bit N = boton N
-        let mut mascara: i16 = 0;
-        for (i, presionado) in botones.iter().enumerate() {
-            if *presionado { mascara |= 1 << i; }
+    let puerto = puerto as usize;
+    // El tipo de dispositivo va en el byte bajo; arriba van subclases.
+    match dispositivo & 0xff {
+        1 => {
+            // RETRO_DEVICE_JOYPAD
+            let botones = BOTONES.lock().unwrap();
+            if id == 256 {
+                // RETRO_DEVICE_ID_JOYPAD_MASK: bit N = boton N
+                let mut mascara: i16 = 0;
+                for (i, presionado) in botones[puerto].iter().enumerate() {
+                    if *presionado { mascara |= 1 << i; }
+                }
+                return mascara;
+            }
+            if (id as usize) < 16 && botones[puerto][id as usize] { 1 } else { 0 }
         }
-        return mascara;
+        5 => {
+            // RETRO_DEVICE_ANALOG: indice 0/1 = stick izquierdo/derecho
+            // (id 0 = X, 1 = Y), indice 2 = botones como joypad. Los
+            // nucleos con analogico (N64, PS1, PSP, GameCube...) lo
+            // consultan asi aunque el puerto se declare joypad.
+            match indice {
+                0 | 1 if id < 2 => EJES.lock().unwrap()[puerto][indice as usize][id as usize],
+                2 if (id as usize) < 16 => {
+                    if BOTONES.lock().unwrap()[puerto][id as usize] { 1 } else { 0 }
+                }
+                _ => 0,
+            }
+        }
+        _ => 0,
     }
-    if (id as usize) < 16 && botones[id as usize] { 1 } else { 0 }
 }
 
 // Log del nucleo: se muestra solo con MI_EMULADOR_LOG=1. Rust no deja

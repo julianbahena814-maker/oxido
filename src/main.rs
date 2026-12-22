@@ -1,4 +1,5 @@
 mod juego;
+mod mando;
 mod rutas;
 
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
@@ -371,48 +372,112 @@ fn botones_consola(nombre: &str, ingles: bool) -> Vec<(String, String)> {
     if con_analogico.iter().any(|c| n.contains(c)) {
         lista.push((
             if ingles { "ANALOG STICK".into() } else { "ANALOGICO".into() },
-            if ingles { "NOT YET".into() } else { "AUN NO".into() },
+            if ingles { "PAD STICK".into() } else { "STICK DEL MANDO".into() },
         ));
     }
     lista
 }
 
 // Panel de instrucciones de teclas para la consola elegida.
-fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool) {
+fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos: &mando::Mandos) {
     let t = tema();
     let titulo = if ingles { "CONTROLS" } else { "INSTRUCCIONES" };
     ventana_vintage(buffer, 140, 80, 1000, 560, titulo, true);
     dibujar_texto_i(buffer, 180, 130, 4, acento_ventana(), &consola.to_uppercase());
+    let estado_mando = if mandos.jugadores[0].conectado {
+        let nombre: String = mandos.jugadores[0].nombre.chars().take(26).collect();
+        format!("MANDO 1: {}", nombre.to_uppercase())
+    } else if ingles {
+        "GAMEPAD: NONE DETECTED".to_string()
+    } else {
+        "MANDO: NINGUNO DETECTADO".to_string()
+    };
+    dibujar_texto_i(buffer, 660, 140, 2, t.texto_ventana, &estado_mando);
     // Columna izquierda: botones de la consola
     dibujar_texto_i(buffer, 180, 185, 3, t.texto_ventana,
         if ingles { "CONSOLE BUTTONS" } else { "BOTONES DE LA CONSOLA" });
     for (i, (boton, tecla)) in botones_consola(consola, ingles).iter().enumerate() {
-        let y = 230 + i as i32 * 36;
+        let y = 228 + i as i32 * 31;
         dibujar_texto_i(buffer, 200, y, 3, t.texto_ventana, boton);
         dibujar_texto_i(buffer, 420, y, 3, acento_ventana(), tecla);
     }
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 10] = if ingles {
+    let app: [(&str, &str); 11] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS ON/OFF", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
-         ("SORT GAMES", "TAB")]
+         ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
          ("TRUCOS SI/NO", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
          ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
-         ("ORDENAR JUEGOS", "TAB")]
+         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 230 + i as i32 * 36;
+        let y = 228 + i as i32 * 31;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
     dibujar_texto_i(buffer, 180, 595, 2, t.texto_ventana,
-        if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
+        if ingles { "I CLOSE  M REMAP GAMEPAD  PAD A ENTERS  B BACK" }
+        else { "I CERRAR  M REMAPEAR MANDO  MANDO A ENTRA  B VUELVE" });
+}
+
+// Pantalla de remapeo del mando (tecla M): flechas o cruceta eligen,
+// Enter o A espera el siguiente boton fisico y lo asigna, Supr deja la
+// accion sin asignar, R restablece y -/+ ajustan la zona muerta. Todo
+// se guarda en config.txt al instante.
+fn dibujar_remapeo(buffer: &mut [u32], mandos: &mando::Mandos, sel: usize,
+                   capturando: bool, ingles: bool) {
+    let t = tema();
+    let titulo = if ingles { "REMAP GAMEPAD" } else { "REMAPEAR MANDO" };
+    ventana_vintage(buffer, 140, 60, 1000, 600, titulo, true);
+    let estado = if mandos.jugadores[0].conectado {
+        format!("MANDO 1: {}  /  {} {}",
+            mandos.jugadores[0].nombre.to_uppercase(),
+            mandos.conectados(),
+            if ingles { "CONNECTED" } else { "CONECTADO/S" })
+    } else if ingles {
+        "NO GAMEPAD: PLUG A USB OR BLUETOOTH ONE".to_string()
+    } else {
+        "SIN MANDO: CONECTA UNO USB O BLUETOOTH".to_string()
+    };
+    dibujar_texto_i(buffer, 180, 100, 2, acento_ventana(), &estado);
+    for (fila, accion) in mando::ORDEN_PANTALLA.iter().enumerate() {
+        let columna = fila / 8;
+        let x = 180 + columna as i32 * 480;
+        let y = 150 + (fila % 8) as i32 * 46;
+        if fila == sel {
+            rectangulo_i(buffer, x - 12, y - 8, 450, 38, t.fila_seleccion);
+        }
+        // Nombres largos (CRUCETA ARRIBA) en escala 2 para que no
+        // se monten sobre la columna del boton asignado.
+        let nombre = mando::ACCIONES[*accion].1;
+        let escala = if nombre.len() > 10 { 2 } else { 3 };
+        dibujar_texto_i(buffer, x, y + (3 - escala) as i32 * 3, escala,
+            t.texto_ventana, nombre);
+        let valor = if fila == sel && capturando {
+            if ingles { "PRESS A BUTTON..." } else { "PULSA UN BOTON..." }
+        } else {
+            mando::etiqueta_boton(mandos.mapeo()[*accion])
+        };
+        let escala = if valor.len() > 10 { 2 } else { 3 };
+        dibujar_texto_i(buffer, x + 250, y + (3 - escala) as i32 * 3, escala,
+            acento_ventana(), valor);
+    }
+    let zona = format!("{} {:.2}",
+        if ingles { "DEADZONE -/+" } else { "ZONA MUERTA -/+" },
+        mandos.zona_muerta());
+    dibujar_texto_i(buffer, 180, 545, 2, t.texto_ventana, &zona);
+    dibujar_texto_i(buffer, 180, 580, 2, t.texto_ventana,
+        if ingles { "ARROWS CHOOSE  ENTER ASSIGN  DEL CLEAR  R RESET  ESC EXIT" }
+        else { "FLECHAS ELEGIR  ENTER ASIGNAR  SUPR QUITAR  R RESTABLECER  ESC SALIR" });
+    dibujar_texto_i(buffer, 180, 608, 2, t.texto_ventana,
+        if ingles { "STICKS ARE ANALOG IN N64 PS1 PSP GAMECUBE AND MORE" }
+        else { "LOS STICKS SON ANALOGICOS EN N64 PS1 PSP GAMECUBE Y MAS" });
 }
 
 fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &str, activa: bool) {
@@ -1583,15 +1648,15 @@ fn main() {
                 for i in 0..frames {
                     if auto_a {
                         // Pulsar A cada segundo para avanzar dialogos.
-                        juego::BOTONES.lock().unwrap()[8] = i % 60 < 10; // A libretro = 8
+                        juego::BOTONES.lock().unwrap()[0][8] = i % 60 < 10; // A libretro = 8
                     }
                     if auto_start {
-                        juego::BOTONES.lock().unwrap()[3] = i % 60 < 10; // Start libretro = 3
+                        juego::BOTONES.lock().unwrap()[0][3] = i % 60 < 10; // Start libretro = 3
                     }
                     j.correr_frame();
                 }
-                juego::BOTONES.lock().unwrap()[8] = false;
-                juego::BOTONES.lock().unwrap()[3] = false;
+                juego::BOTONES.lock().unwrap()[0][8] = false;
+                juego::BOTONES.lock().unwrap()[0][3] = false;
                 let (va, vl, pitch, formato) = *juego::ULTIMO_VIDEO.lock().unwrap();
                 let frame = juego::FRAME.lock().unwrap();
                 match &*frame {
@@ -1682,7 +1747,79 @@ fn main() {
     let mut menu_ranuras: Option<bool> = None;
     let mut ranura_sel: usize = 0;
     let mut confirmar_reemplazo = false;
-    while ventana.is_open() && (en_juegos || en_temas || en_instrucciones || !ventana.is_key_down(Key::Escape)) {
+    let mut mandos = mando::Mandos::new();
+    let mut en_remapeo = false;
+    let mut remapeo_sel: usize = 0;
+    let mut capturando_boton = false;
+    // Como enter_listo pero para el mando: el A/Start que lanzo el
+    // juego no debe entrar como pulsacion dentro del juego.
+    let mut mando_listo = true;
+    while ventana.is_open() && (en_juegos || en_temas || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
+        let nav = mandos.actualizar();
+        if !mandos.jugadores[0].botones[mando::A]
+            && !mandos.jugadores[0].botones[mando::START]
+        {
+            mando_listo = true;
+        }
+        // M abre el remapeo desde el carrusel o las instrucciones
+        // (en el selector la M es para buscar juegos).
+        if jugando.is_none() && !en_juegos && !en_temas && !en_remapeo
+            && ventana.is_key_pressed(Key::M, KeyRepeat::No)
+        {
+            en_remapeo = true;
+            en_instrucciones = false;
+            capturando_boton = false;
+        }
+        if en_remapeo {
+            if capturando_boton {
+                if let Some(boton) = mandos.crudo_recien {
+                    let accion = mando::ORDEN_PANTALLA[remapeo_sel];
+                    mandos.reasignar(accion, Some(boton));
+                    capturando_boton = false;
+                    blip_menu(880.0);
+                } else if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                {
+                    capturando_boton = false;
+                }
+            } else {
+                if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
+                    remapeo_sel = (remapeo_sel + 1) % 16;
+                }
+                if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
+                    remapeo_sel = (remapeo_sel + 15) % 16;
+                }
+                if ventana.is_key_pressed(Key::Right, KeyRepeat::No) || nav.derecha {
+                    remapeo_sel = (remapeo_sel + 8) % 16;
+                }
+                if ventana.is_key_pressed(Key::Left, KeyRepeat::No) || nav.izquierda {
+                    remapeo_sel = (remapeo_sel + 8) % 16;
+                }
+                if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
+                    capturando_boton = true;
+                }
+                if ventana.is_key_pressed(Key::Delete, KeyRepeat::No) {
+                    let accion = mando::ORDEN_PANTALLA[remapeo_sel];
+                    mandos.reasignar(accion, None);
+                }
+                if ventana.is_key_pressed(Key::R, KeyRepeat::No) {
+                    mandos.restablecer();
+                    blip_menu(660.0);
+                }
+                if ventana.is_key_pressed(Key::Minus, KeyRepeat::No) {
+                    mandos.ajustar_zona_muerta(-0.05);
+                }
+                if ventana.is_key_pressed(Key::Equal, KeyRepeat::No) {
+                    mandos.ajustar_zona_muerta(0.05);
+                }
+                if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                    || nav.volver
+                {
+                    en_remapeo = false;
+                }
+            }
+        }
         // F11 alterna pantalla completa recreando la ventana
         if ventana.is_key_pressed(Key::F11, KeyRepeat::No) {
             if pantalla_completa {
@@ -1719,26 +1856,28 @@ fn main() {
                 frames_estable = 0;
             }
         }
-        if jugando.is_none() && (ventana.is_key_pressed(Key::F2, KeyRepeat::No) || numero_presionado(&ventana, 0)) {
+        if jugando.is_none() && !en_remapeo && (ventana.is_key_pressed(Key::F2, KeyRepeat::No) || numero_presionado(&ventana, 0)) {
             ingles = !ingles;
         }
         // Apartado de temas: T desde el carrusel. Flechas eligen con
         // vista previa en vivo, Enter aplica y guarda, Borrar/Escape
         // vuelve sin aplicar.
-        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none()
-            && ventana.is_key_pressed(Key::I, KeyRepeat::No)
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none()
+            && (ventana.is_key_pressed(Key::I, KeyRepeat::No) || nav.ayuda)
         {
             en_instrucciones = true;
         } else if en_instrucciones
             && (ventana.is_key_pressed(Key::I, KeyRepeat::No)
                 || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
-                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No))
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                || nav.ayuda
+                || nav.volver)
         {
             en_instrucciones = false;
         }
         // T + flechas: cambia tema al instante. T sola (al soltar, sin
         // flecha) abre el panel de temas.
-        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && ventana.is_key_down(Key::T) {
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && ventana.is_key_down(Key::T) {
             if ventana.is_key_pressed(Key::Right, KeyRepeat::No) {
                 t_con_flecha = true;
                 let i = (indice_tema_actual() + 1) % TEMAS.len();
@@ -1752,7 +1891,7 @@ fn main() {
                 guardar_clave_config("tema", TEMAS[i].id);
             }
         }
-        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none()
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none()
             && ventana.is_key_released(Key::T)
         {
             if !t_con_flecha {
@@ -1763,41 +1902,42 @@ fn main() {
             t_con_flecha = false;
         }
         if en_temas {
-            if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) && tema_sel + 1 < TEMAS.len() {
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && tema_sel + 1 < TEMAS.len() {
                 tema_sel += 1;
                 poner_tema(tema_sel);
             }
-            if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) && tema_sel > 0 {
+            if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && tema_sel > 0 {
                 tema_sel -= 1;
                 poner_tema(tema_sel);
             }
-            if ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && tema_sel + 1 < TEMAS.len() {
+            if (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && tema_sel + 1 < TEMAS.len() {
                 tema_sel += 1;
                 poner_tema(tema_sel);
             }
-            if ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && tema_sel > 0 {
+            if (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && tema_sel > 0 {
                 tema_sel -= 1;
                 poner_tema(tema_sel);
             }
             if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
                 || ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                || nav.volver
             {
                 poner_tema(tema_previo);
                 en_temas = false;
             }
         }
-        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && !ventana.is_key_down(Key::T) && ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && seleccion + 1 < consolas.len() {
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
             seleccion += 1;
             blip_menu(660.0);
         }
-        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && !ventana.is_key_down(Key::T) && ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && seleccion > 0 {
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
             seleccion -= 1;
             blip_menu(560.0);
         }
         if !ventana.is_key_down(Key::Enter) {
             enter_listo = true;
         }
-        if enter_listo && en_temas && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+        if enter_listo && en_temas && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
             enter_listo = false;
             poner_tema(tema_sel);
             guardar_clave_config("tema", TEMAS[tema_sel].id);
@@ -1805,7 +1945,7 @@ fn main() {
             en_temas = false;
             println!("Tema aplicado: {}", TEMAS[tema_sel].id);
         }
-        if enter_listo && !en_juegos && !en_temas && !en_instrucciones && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+        if enter_listo && !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
             enter_listo = false;
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
@@ -1821,11 +1961,11 @@ fn main() {
             }
         }
         if en_juegos && jugando.is_none() {
-            if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) && juego_sel + 1 < juegos.len() {
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && juego_sel + 1 < juegos.len() {
                 juego_sel += 1;
                 blip_menu(620.0);
             }
-            if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) && juego_sel > 0 {
+            if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && juego_sel > 0 {
                 juego_sel -= 1;
                 blip_menu(540.0);
             }
@@ -1855,7 +1995,11 @@ fn main() {
                 juegos = filtrar_juegos(&juegos_todos, &busqueda);
                 juego_sel = 0;
             }
-            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No) {
+            if nav.volver && !busqueda.is_empty() {
+                busqueda.clear();
+                juegos = filtrar_juegos(&juegos_todos, &busqueda);
+                juego_sel = 0;
+            } else if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No) || nav.volver {
                 if busqueda.is_empty() {
                     en_juegos = false;
                 } else {
@@ -1865,7 +2009,7 @@ fn main() {
                 }
             }
             // Izquierda/derecha cambia de consola sin salir del selector
-            if jugando.is_none() && ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && seleccion + 1 < consolas.len() {
+            if jugando.is_none() && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
                 seleccion += 1;
                 juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
@@ -1873,7 +2017,7 @@ fn main() {
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
             }
-            if jugando.is_none() && ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && seleccion > 0 {
+            if jugando.is_none() && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
                 seleccion -= 1;
                 juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
@@ -1881,7 +2025,7 @@ fn main() {
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
             }
-            if enter_listo && jugando.is_none() && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+            if enter_listo && jugando.is_none() && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
                 enter_listo = false;
                 if let (Some(c), Some(j)) = (consolas.get(seleccion), juegos.get(juego_sel)) {
                     let ruta_juego = rutas::en_base(&format!("{}/{j}", c.carpeta));
@@ -1910,6 +2054,7 @@ fn main() {
                             trucos_activos = false;
                             menu_ranuras = None;
                             confirmar_reemplazo = false;
+                            mando_listo = false;
                             jugando = Some(juego_cargado);
                         }
                         None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
@@ -1932,12 +2077,13 @@ fn main() {
             if ayuda_en_juego {
                 dibujar_fondo(&mut buffer, tiempo);
                 if let Some(c) = consolas.get(seleccion) {
-                    dibujar_instrucciones(&mut buffer, &c.nombre, ingles);
+                    dibujar_instrucciones(&mut buffer, &c.nombre, ingles, &mandos);
                 }
                 if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                    || nav.volver
                 {
                     ayuda_en_juego = false;
                 }
@@ -1946,17 +2092,19 @@ fn main() {
             // Menu de ranuras (5 guardar / 8 cargar): pausa el juego.
             if let Some(guardar) = menu_ranuras {
                 let mut accion: Option<usize> = None;
-                if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) {
+                if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
                     ranura_sel = (ranura_sel + 1) % RANURAS;
                     confirmar_reemplazo = false;
                 }
-                if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) {
+                if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
                     ranura_sel = (ranura_sel + RANURAS - 1) % RANURAS;
                     confirmar_reemplazo = false;
                 }
                 if ventana.is_key_pressed(Key::Tab, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Left, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Right, KeyRepeat::No)
+                    || nav.izquierda
+                    || nav.derecha
                 {
                     menu_ranuras = Some(!guardar);
                     confirmar_reemplazo = false;
@@ -1968,7 +2116,7 @@ fn main() {
                         accion = Some(ranura_sel);
                     }
                 }
-                if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+                if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
                     accion = Some(ranura_sel);
                 }
                 if let Some(ranura) = accion {
@@ -2004,12 +2152,14 @@ fn main() {
                         ));
                         menu_ranuras = None;
                         confirmar_reemplazo = false;
-                        // Que el Enter de confirmar no entre como Start.
+                        // Que el Enter/A de confirmar no entre como Start/A.
                         enter_listo = false;
+                        mando_listo = false;
                     }
                 }
                 if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                    || nav.volver
                 {
                     menu_ranuras = None;
                     confirmar_reemplazo = false;
@@ -2035,23 +2185,37 @@ fn main() {
             // RetroPad como RetroArch: un control virtual para todas las consolas.
             // Cada nucleo decide que botones usa su consola.
             {
+                let pad = &mandos.jugadores[0].botones;
                 let mut b = juego::BOTONES.lock().unwrap();
                 // IDs libretro RetroPad: B=0, Y=1, Select=2, Start=3,
-                // flechas=4-7, A=8, X=9, L=10, R=11, L2=12, R2=13.
-                b[0] = ventana.is_key_down(Key::Z); // B
-                b[1] = ventana.is_key_down(Key::A); // Y
-                b[2] = ventana.is_key_down(Key::LeftShift); // Select
-                b[3] = enter_listo && ventana.is_key_down(Key::Enter); // Start
-                b[4] = ventana.is_key_down(Key::Up);
-                b[5] = ventana.is_key_down(Key::Down);
-                b[6] = ventana.is_key_down(Key::Left);
-                b[7] = ventana.is_key_down(Key::Right);
-                b[8] = ventana.is_key_down(Key::X) || ventana.is_key_down(Key::Space); // A
-                b[9] = ventana.is_key_down(Key::S); // X
-                b[10] = ventana.is_key_down(Key::Q); // L
-                b[11] = ventana.is_key_down(Key::W); // R
-                b[12] = ventana.is_key_down(Key::E); // L2
-                b[13] = ventana.is_key_down(Key::R); // R2
+                // flechas=4-7, A=8, X=9, L=10, R=11, L2=12, R2=13,
+                // L3=14, R3=15. Teclado y mando 1 se suman en el puerto 0.
+                b[0][0] = ventana.is_key_down(Key::Z) || pad[0]; // B
+                b[0][1] = ventana.is_key_down(Key::A) || pad[1]; // Y
+                b[0][2] = ventana.is_key_down(Key::LeftShift) || pad[2]; // Select
+                b[0][3] = (enter_listo && ventana.is_key_down(Key::Enter))
+                    || (mando_listo && pad[3]); // Start
+                b[0][4] = ventana.is_key_down(Key::Up) || pad[4];
+                b[0][5] = ventana.is_key_down(Key::Down) || pad[5];
+                b[0][6] = ventana.is_key_down(Key::Left) || pad[6];
+                b[0][7] = ventana.is_key_down(Key::Right) || pad[7];
+                b[0][8] = ventana.is_key_down(Key::X) || ventana.is_key_down(Key::Space)
+                    || (mando_listo && pad[8]); // A
+                b[0][9] = ventana.is_key_down(Key::S) || pad[9]; // X
+                b[0][10] = ventana.is_key_down(Key::Q) || pad[10]; // L
+                b[0][11] = ventana.is_key_down(Key::W) || pad[11]; // R
+                b[0][12] = ventana.is_key_down(Key::E) || pad[12]; // L2
+                b[0][13] = ventana.is_key_down(Key::R) || pad[13]; // R2
+                b[0][14] = pad[14]; // L3
+                b[0][15] = pad[15]; // R3
+                for puerto in 1..4 {
+                    b[puerto] = mandos.jugadores[puerto].botones;
+                }
+                drop(b);
+                let mut ejes = juego::EJES.lock().unwrap();
+                for puerto in 0..4 {
+                    ejes[puerto] = mandos.jugadores[puerto].ejes;
+                }
             }
             // Velocidad x1 x2 x3 con teclas 1 2 3 (fila o numerico, sin F)
             for n in 1..=3u8 {
@@ -2160,8 +2324,10 @@ fn main() {
                 }
             }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
-            if ventana.is_key_pressed(Key::Escape, KeyRepeat::No) {
+            if ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.menu {
                 jugando = None;
+                *juego::BOTONES.lock().unwrap() = [[false; 16]; 4];
+                *juego::EJES.lock().unwrap() = [[[0; 2]; 2]; 4];
                 ayuda_en_juego = false;
                 aviso_en_juego = None;
                 menu_ranuras = None;
@@ -2292,9 +2458,16 @@ fn main() {
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
+        if en_remapeo {
+            dibujar_remapeo(&mut buffer, &mandos, remapeo_sel, capturando_boton, ingles);
+            dibujar_barra_tareas(&mut buffer, if ingles { "ENTER ASSIGN  ESC EXIT" } else { "ENTER ASIGNAR  ESC SALIR" });
+            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
         if en_instrucciones {
             if let Some(c) = consolas.get(seleccion) {
-                dibujar_instrucciones(&mut buffer, &c.nombre, ingles);
+                dibujar_instrucciones(&mut buffer, &c.nombre, ingles, &mandos);
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
             if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
@@ -2358,7 +2531,7 @@ fn main() {
             }
         }
 
-        dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS MOVE  ENTER PLAY  T THEMES  I CONTROLS  ESC EXIT  0 LANGUAGE" } else { "FLECHAS MOVER  ENTER JUGAR  T TEMAS  I INSTRUCCIONES  ESC SALIR  0 IDIOMA" });
+        dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS/PAD MOVE  ENTER/A PLAY  T THEMES  I HELP  M REMAP" } else { "FLECHAS/MANDO MOVER  ENTER/A JUGAR  T TEMAS  I AYUDA  M REMAPEAR" });
         if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }
