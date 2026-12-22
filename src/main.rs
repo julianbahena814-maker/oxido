@@ -1855,6 +1855,35 @@ fn ruta_ranura(nombre_juego: &str, ranura: usize) -> String {
     rutas::en_datos(&archivo).to_string_lossy().into_owned()
 }
 
+fn ruta_miniatura(nombre_juego: &str, ranura: usize) -> String {
+    format!("{}.png", ruta_ranura(nombre_juego, ranura))
+}
+
+// Guarda el frame actual como miniatura de la ranura, para ver de
+// que partida se trata sin cargarla.
+fn guardar_miniatura(nombre_juego: &str, ranura: usize) {
+    let frame = juego::FRAME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(f) = &*frame else { return };
+    let mut img = image::RgbImage::new(f.ancho as u32, f.alto as u32);
+    for (i, px) in f.pixeles.iter().enumerate() {
+        img.put_pixel(
+            (i % f.ancho) as u32,
+            (i / f.ancho) as u32,
+            image::Rgb([(px >> 16) as u8, (px >> 8) as u8, *px as u8]),
+        );
+    }
+    drop(frame);
+    let _ = img.save(ruta_miniatura(nombre_juego, ranura));
+}
+
+// Miniaturas de las 10 ranuras, cargadas una vez al abrir el menu
+// (no en cada frame). None = ranura sin miniatura todavia.
+fn cargar_miniaturas(nombre_juego: &str) -> Vec<Option<Imagen>> {
+    (0..RANURAS)
+        .map(|i| cargar_imagen(Path::new(&ruta_miniatura(nombre_juego, i))))
+        .collect()
+}
+
 // Fecha corta DD/MM HH:MM (hora de Mexico, UTC-6) de un archivo.
 fn fecha_corta(meta: &std::fs::Metadata) -> String {
     let Ok(modificado) = meta.modified() else { return String::new() };
@@ -1883,6 +1912,7 @@ fn dibujar_ranuras(
     sel: usize,
     confirmar: bool,
     ingles: bool,
+    miniaturas: &[Option<Imagen>],
 ) {
     let t = tema();
     let titulo = match (guardar, ingles) {
@@ -1913,6 +1943,9 @@ fn dibujar_ranuras(
         dibujar_texto_i(buffer, 345, y, 3, t.texto_ventana,
             &format!("{} {}", if i == sel { ">" } else { " " }, i + 1));
         dibujar_texto_i(buffer, 450, y, 3, t.texto_ventana, &estado);
+        if let Some(Some(img)) = miniaturas.get(i) {
+            dibujar_imagen(buffer, img, 925, y + 14, 34, None);
+        }
     }
     let pie = if confirmar {
         if ingles { "ENTER AGAIN TO REPLACE" } else { "ENTER OTRA VEZ PARA REEMPLAZAR" }
@@ -2302,6 +2335,7 @@ fn main() {
     let mut menu_ranuras: Option<bool> = None;
     let mut ranura_sel: usize = 0;
     let mut confirmar_reemplazo = false;
+    let mut miniaturas_ranuras: Vec<Option<Imagen>> = Vec::new();
     let mut mandos = mando::Mandos::new();
     let mut en_remapeo = false;
     let mut remapeo_sel: usize = 0;
@@ -2786,6 +2820,9 @@ fn main() {
                         } else {
                             juego_actual.cargar_estado(&ruta)
                         };
+                        if guardar && ok {
+                            guardar_miniatura(&juego_actual_nombre, ranura);
+                        }
                         println!("{} ranura {}: {ok}",
                             if guardar { "Guardar" } else { "Cargar" }, ranura + 1);
                         aviso_en_juego = Some((
@@ -2824,7 +2861,8 @@ fn main() {
                 if let Some(guardar_ahora) = menu_ranuras {
                     dibujar_fondo(&mut buffer, tiempo);
                     dibujar_ranuras(&mut buffer, &juego_actual_nombre,
-                        guardar_ahora, ranura_sel, confirmar_reemplazo, ingles);
+                        guardar_ahora, ranura_sel, confirmar_reemplazo, ingles,
+                        &miniaturas_ranuras);
                     if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
                     ventana.update_with_buffer(&buffer, ANCHO, ALTO)
                         .expect("Error al dibujar");
@@ -2944,10 +2982,12 @@ fn main() {
             if numero_presionado(&ventana, 5) {
                 menu_ranuras = Some(true);
                 confirmar_reemplazo = false;
+                miniaturas_ranuras = cargar_miniaturas(&juego_actual_nombre);
             }
             if numero_presionado(&ventana, 8) {
                 menu_ranuras = Some(false);
                 confirmar_reemplazo = false;
+                miniaturas_ranuras = cargar_miniaturas(&juego_actual_nombre);
             }
             // Flush manual del guardado interno (.srm) con 6, como BizHawk
             if numero_presionado(&ventana, 6) {
