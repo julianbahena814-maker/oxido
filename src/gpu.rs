@@ -1,0 +1,372 @@
+// Fondo del tema GPU SHADERS: compute shader WGSL real con wgpu
+// (Vulkan en Linux, DX12 en Windows, Metal en macOS). Se renderiza a
+// media resolucion (640x360) y se escala al buffer 1280x720 de minifb;
+// la interfaz (tarjetas, textos) se sigue dibujando en CPU encima.
+// Si no hay GPU compatible, dibujar() devuelve false y el tema usa el
+// fondo procedural de CPU: la app nunca se cae por esto.
+use std::sync::{Mutex, OnceLock};
+
+pub const ANCHO_GPU: u32 = 640;
+pub const ALTO_GPU: u32 = 360;
+
+const SHADER: &str = r#"
+struct Uniformes {
+    tiempo: f32,
+    ancho: f32,
+    alto: f32,
+    relleno: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniformes;
+@group(0) @binding(1) var<storage, read_write> pixeles: array<u32>;
+
+fn hash(p: vec2<f32>) -> f32 {
+    let h = dot(p, vec2<f32>(127.1, 311.7));
+    return fract(sin(h) * 43758.5453123);
+}
+fn ruido(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let s = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash(i), hash(i + vec2<f32>(1.0, 0.0)), s.x),
+        mix(hash(i + vec2<f32>(0.0, 1.0)), hash(i + vec2<f32>(1.0, 1.0)), s.x),
+        s.y);
+}
+fn fbm(p0: vec2<f32>) -> f32 {
+    var p = p0;
+    var valor = 0.0;
+    var amplitud = 0.55;
+    for (var i = 0; i < 5; i++) {
+        valor += amplitud * ruido(p);
+        p = p * 2.03 + vec2<f32>(17.3, 9.1);
+        amplitud *= 0.52;
+    }
+    return valor;
+}
+fn paleta(t: f32) -> vec3<f32> {
+    // Nebulosa Oxido: azul profundo -> turquesa -> violeta -> cobre
+    let c1 = vec3<f32>(0.012, 0.030, 0.075);
+    let c2 = vec3<f32>(0.000, 0.420, 0.480);
+    let c3 = vec3<f32>(0.360, 0.120, 0.650);
+    let c4 = vec3<f32>(1.000, 0.450, 0.090);
+    var color = mix(c1, c2, smoothstep(0.05, 0.48, t));
+    color = mix(color, c3, smoothstep(0.45, 0.75, t));
+    color = mix(color, c4, smoothstep(0.78, 1.05, t));
+    return color;
+}
+
+
+fn rotar(p: vec2<f32>, a: f32) -> vec2<f32> {
+    let c = cos(a); let s = sin(a);
+    return vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+fn sdf_escena(p0: vec3<f32>, tiempo: f32) -> vec2<f32> {
+    // x = distancia, y = material (0 planeta, 1 anillo)
+    var p = p0;
+    let pxz = rotar(p.xz, tiempo * 0.18); p = vec3<f32>(pxz.x, p.y, pxz.y);
+    let planeta = length(p) - 0.62;
+    var q = p;
+    let qyz = rotar(q.yz, 0.42); q = vec3<f32>(q.x, qyz.x, qyz.y);
+    let anillo = length(vec2<f32>(length(q.xz) - 1.05, q.y)) - 0.055;
+    if (planeta < anillo) { return vec2<f32>(planeta, 0.0); }
+    return vec2<f32>(anillo, 1.0);
+}
+fn normal_escena(p: vec3<f32>, tiempo: f32) -> vec3<f32> {
+    let e = 0.0015;
+    let d = sdf_escena(p, tiempo).x;
+    return normalize(vec3<f32>(
+        sdf_escena(p + vec3<f32>(e, 0.0, 0.0), tiempo).x - d,
+        sdf_escena(p + vec3<f32>(0.0, e, 0.0), tiempo).x - d,
+        sdf_escena(p + vec3<f32>(0.0, 0.0, e), tiempo).x - d));
+}
+
+@compute @workgroup_size(16, 16)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= u32(u.ancho) || id.y >= u32(u.alto)) { return; }
+    let uv = vec2<f32>(f32(id.x) / u.ancho, f32(id.y) / u.alto);
+    let aspecto = u.ancho / u.alto;
+    var p = vec2<f32>(uv.x * aspecto, uv.y) * 3.2;
+    let t = u.tiempo * 0.055;
+
+    // Textura procedural con deformacion de dominio (domain warping)
+    let q = vec2<f32>(fbm(p + vec2<f32>(t, -t * 0.7)),
+                      fbm(p + vec2<f32>(5.2 - t * 0.6, 1.3 + t)));
+    let r = vec2<f32>(fbm(p + 2.6 * q + vec2<f32>(1.7 + t * 0.8, 9.2)),
+                      fbm(p + 2.6 * q + vec2<f32>(8.3, 2.8 - t * 0.5)));
+    let nebulosa = fbm(p + 2.8 * r);
+    var color = paleta(nebulosa * 0.88 + length(q) * 0.16);
+
+    // Aurora: bandas de luz onduladas arriba
+    let onda = sin((uv.x * 5.0 + u.tiempo * 0.35) + fbm(p * 1.6) * 6.0) * 0.06;
+    let banda = exp(-pow((uv.y - 0.20 - onda) * 7.0, 2.0));
+    color += vec3<f32>(0.05, 0.85, 0.55) * banda * 0.35;
+    let banda2 = exp(-pow((uv.y - 0.30 - onda * 1.4) * 9.0, 2.0));
+    color += vec3<f32>(0.55, 0.20, 0.95) * banda2 * 0.22;
+
+    // Planeta 3D real: raymarching SDF con luz, fresnel y un rebote
+    // de reflexion hacia la nebulosa (ray tracing de un bounce).
+    // Solo se marcha en la zona del planeta para no gastar GPU.
+    if (uv.x > 0.52 && uv.y < 0.62) {
+        let centro_pantalla = vec2<f32>(0.79, 0.26);
+        let ndc = vec2<f32>((uv.x - centro_pantalla.x) * aspecto,
+                            centro_pantalla.y - uv.y) * 2.6;
+        let origen = vec3<f32>(0.0, 0.15, 3.4);
+        let direccion = normalize(vec3<f32>(ndc, -1.9));
+        var distancia = 0.0;
+        var material = -1.0;
+        var punto = origen;
+        for (var paso = 0; paso < 56; paso++) {
+            punto = origen + direccion * distancia;
+            let golpe = sdf_escena(punto, u.tiempo);
+            if (golpe.x < 0.0012) { material = golpe.y; break; }
+            distancia += golpe.x * 0.92;
+            if (distancia > 7.0) { break; }
+        }
+        if (material >= 0.0) {
+            let normal = normal_escena(punto, u.tiempo);
+            let luz_dir = normalize(vec3<f32>(-0.65, 0.55, 0.75));
+            let difusa = clamp(dot(normal, luz_dir), 0.0, 1.0);
+            let vista = normalize(origen - punto);
+            let fresnel = pow(1.0 - clamp(dot(normal, vista), 0.0, 1.0), 3.0);
+            let especular = pow(clamp(dot(reflect(-luz_dir, normal), vista), 0.0, 1.0), 42.0);
+            var base = vec3<f32>(0.92, 0.40, 0.10);
+            if (material > 0.5) { base = vec3<f32>(1.0, 0.72, 0.34); }
+            // Textura procedural sobre la superficie 3D
+            let textura = fbm(punto.xy * 4.0 + punto.z * 2.0);
+            base *= 0.72 + textura * 0.55;
+            var sombreado = base * (0.10 + difusa * 0.95)
+                + vec3<f32>(1.0, 0.85, 0.65) * especular * 0.85
+                + vec3<f32>(0.10, 0.85, 0.80) * fresnel * 0.55;
+            // Rebote: el rayo reflejado muestrea la nebulosa
+            let reflejo_dir = reflect(-vista, normal);
+            let reflejo = paleta(fbm(reflejo_dir.xy * 2.4 + u.tiempo * 0.03) * 1.1);
+            sombreado += reflejo * (0.16 + fresnel * 0.55);
+            color = sombreado;
+        }
+        // Bloom suave alrededor del planeta
+        let halo = exp(-length(ndc) * 2.1);
+        color += vec3<f32>(1.0, 0.45, 0.12) * halo * 0.16;
+    }
+
+    // Particulas: 3 capas de polvo estelar en movimiento
+    for (var capa = 0; capa < 3; capa++) {
+        let escala = 42.0 + f32(capa) * 38.0;
+        let velocidad = 0.012 + f32(capa) * 0.010;
+        let puv = uv * vec2<f32>(escala * aspecto, escala)
+            + vec2<f32>(u.tiempo * velocidad * escala, -u.tiempo * velocidad * escala * 0.4);
+        let celda_p = floor(puv);
+        let centro_p = vec2<f32>(hash(celda_p + f32(capa) * 31.0),
+                                 hash(celda_p + f32(capa) * 57.0));
+        let d_particula = length(fract(puv) - centro_p);
+        let brillo = smoothstep(0.09, 0.0, d_particula)
+            * step(0.86, hash(celda_p + 91.0));
+        color += vec3<f32>(0.75, 0.95, 1.0) * brillo * (0.25 + f32(capa) * 0.22);
+    }
+
+    // Estrellas con parpadeo
+    let celda = floor(uv * vec2<f32>(180.0, 100.0));
+    let estrella = step(0.996, hash(celda));
+    let parpadeo = 0.55 + 0.45 * sin(u.tiempo * 3.0 + hash(celda + 7.0) * 40.0);
+    color += vec3<f32>(0.9, 0.95, 1.0) * estrella * parpadeo * smoothstep(0.85, 0.35, uv.y);
+
+    // Piso rejilla en perspectiva con brillo cobre/turquesa
+    if (uv.y > 0.76) {
+        let profundidad = (uv.y - 0.76) / 0.24;
+        let gx = abs(fract((uv.x - 0.5) * (6.0 + profundidad * 26.0)) - 0.5);
+        let gy = abs(fract(pow(profundidad, 1.6) * 9.0 - u.tiempo * 0.35) - 0.5);
+        let linea = smoothstep(0.46, 0.5, max(gx, gy));
+        color += mix(vec3<f32>(0.0, 0.7, 0.8), vec3<f32>(1.0, 0.45, 0.1), uv.x)
+            * linea * profundidad * 0.55;
+        color *= 0.55 + profundidad * 0.45;
+    }
+
+    // Vineta + grano de pelicula
+    let vineta = smoothstep(1.25, 0.45, length(uv - vec2<f32>(0.5, 0.48)));
+    color *= 0.30 + 0.42 * vineta;
+    color += (hash(uv * 913.0 + fract(u.tiempo) * 17.0) - 0.5) * 0.035;
+
+    // Postproceso: aberracion cromatica radial + contraste filmico
+    let radio = length(uv - vec2<f32>(0.5));
+    color.r *= 1.0 + radio * 0.16;
+    color.b *= 1.0 + radio * 0.22;
+    color = color * color * (3.0 - 2.0 * color);
+    let rgb = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0;
+    pixeles[id.y * u32(u.ancho) + id.x] =
+        (u32(rgb.r) << 16u) | (u32(rgb.g) << 8u) | u32(rgb.b);
+}
+"#;
+
+struct FondoGpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::ComputePipeline,
+    bind_group: wgpu::BindGroup,
+    uniforme: wgpu::Buffer,
+    salida: wgpu::Buffer,
+    descarga: wgpu::Buffer,
+    ultimo: Vec<u32>,
+    contador: u64,
+}
+
+static GPU: OnceLock<Mutex<Option<FondoGpu>>> = OnceLock::new();
+
+fn crear() -> Option<FondoGpu> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false, apply_limit_buckets: false,
+    }))
+    .ok()?;
+    let info = adapter.get_info();
+    let nombre = format!("{} ({:?})", info.name, info.backend);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("oxido-gpu-shaders"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::downlevel_defaults(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        memory_hints: wgpu::MemoryHints::MemoryUsage,
+        trace: wgpu::Trace::Off,
+    }))
+    .ok()?;
+    let ambito_error = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let modulo = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("fondo-oxido"),
+        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+    });
+    let uniforme = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bytes = (ANCHO_GPU * ALTO_GPU * 4) as u64;
+    let salida = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: bytes,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let descarga = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    min_binding_size: std::num::NonZeroU64::new(16),
+                    has_dynamic_offset: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    min_binding_size: std::num::NonZeroU64::new(4),
+                    has_dynamic_offset: false,
+                },
+                count: None,
+            },
+        ],
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uniforme.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: salida.as_entire_binding() },
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: Some(&pipeline_layout),
+        module: &modulo,
+        entry_point: Some("main"),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    if pollster::block_on(ambito_error.pop()).is_some() { println!("GPU shaders: shader invalido, fondo CPU"); return None; }
+    println!("GPU shaders wgpu: {nombre}");
+    Some(FondoGpu {
+        device,
+        queue,
+        pipeline,
+        bind_group,
+        uniforme,
+        salida,
+        descarga,
+        ultimo: vec![0; (ANCHO_GPU * ALTO_GPU) as usize],
+        contador: 0,
+    })
+}
+
+impl FondoGpu {
+    fn renderizar(&mut self, tiempo: f32) {
+        let mut datos = [0u8; 16];
+        datos[0..4].copy_from_slice(&tiempo.to_le_bytes());
+        datos[4..8].copy_from_slice(&(ANCHO_GPU as f32).to_le_bytes());
+        datos[8..12].copy_from_slice(&(ALTO_GPU as f32).to_le_bytes());
+        self.queue.write_buffer(&self.uniforme, 0, &datos);
+        let mut encoder =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: None,
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.dispatch_workgroups(ANCHO_GPU / 16, ALTO_GPU / 16, 1);
+        }
+        encoder.copy_buffer_to_buffer(&self.salida, 0, &self.descarga, 0, self.salida.size());
+        self.queue.submit([encoder.finish()]);
+        let slice = self.descarga.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        if self.device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+            return;
+        }
+        if let Ok(mapeado) = slice.get_mapped_range() {
+            for (i, trozo) in mapeado.chunks_exact(4).enumerate() {
+                self.ultimo[i] = u32::from_le_bytes([trozo[0], trozo[1], trozo[2], trozo[3]]);
+            }
+        }
+        self.descarga.unmap();
+    }
+}
+
+/// Dibuja el fondo shader en el buffer 1280x720. Devuelve false si no
+/// hay GPU usable (el llamador pone el fondo de CPU).
+pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32) -> bool {
+    let celda = GPU.get_or_init(|| Mutex::new(crear()));
+    let Ok(mut guardia) = celda.lock() else { return false };
+    let Some(gpu) = guardia.as_mut() else { return false };
+    gpu.contador += 1;
+    // Fondo a 30 fps: suficiente para nebulosa/aurora y no frena la UI
+    if gpu.contador % 2 == 1 || gpu.ultimo.iter().all(|p| *p == 0) {
+        gpu.renderizar(tiempo);
+    }
+    let escala_x = ANCHO_GPU as usize;
+    for y in 0..alto {
+        let sy = y * ALTO_GPU as usize / alto.max(1);
+        for x in 0..ancho {
+            let sx = x * escala_x / ancho.max(1);
+            buffer[y * ancho + x] = gpu.ultimo[sy * escala_x + sx];
+        }
+    }
+    true
+}
+

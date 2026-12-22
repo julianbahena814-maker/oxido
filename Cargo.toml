@@ -11,3 +11,5 @@ cpal = "0.15"
 display-info = "0.5"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 gilrs = "0.11"
+wgpu = "30"
+pollster = "0.4"
