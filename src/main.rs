@@ -55,7 +55,7 @@ const FONDO: u32 = 0xf2e3c6;
 // Cada tema recolorea fondo, rejilla, ventanas, acentos y texto del
 // carrusel y el selector. El arte de consolas y las portadas no se tocan.
 #[derive(Clone, Copy, PartialEq)]
-enum Estilo { Normal, Xp, Cristal, Dark, Ultra, Gpu, GpuClasico }
+enum Estilo { Normal, Xp, Cristal, Dark, Ultra, Gpu, GpuClasico, Opencode }
 
 struct Tema {
     estilo: Estilo,
@@ -80,7 +80,7 @@ struct Tema {
     fila_seleccion: u32,
 }
 
-const TEMAS: [Tema; 11] = [
+const TEMAS: [Tema; 12] = [
     Tema { // Vintage pastel cafes/amarillos/rojos (el de siempre)
         estilo: Estilo::Normal, id: "vintage", nombre_es: "VINTAGE PASTEL", nombre_en: "VINTAGE PASTEL",
         fondo: 0xf2e3c6, rejilla: 0xe6d3ae, texto: 0x333a44, acento: 0xc0392b,
@@ -168,6 +168,14 @@ const TEMAS: [Tema; 11] = [
         cuerpo_inactivo: 0x081120, barra: 0x00b8a9, barra_inactiva: 0x14384a,
         titulo: 0xffffff, boton_x: 0xff5f57, texto_boton_x: 0xffffff,
         texto_ventana: 0xeafcff, barra_tareas: 0x050b14, fila_seleccion: 0x14384a,
+    },
+    Tema { // Opencode: minimalista terminal, acento verde neon
+        estilo: Estilo::Opencode, id: "opencode", nombre_es: "OPENCODE", nombre_en: "OPENCODE",
+        fondo: 0x050505, rejilla: 0x111111, texto: 0x00ff41, acento: 0x00ff41,
+        borde: 0x008820, borde_inactivo: 0x0a2a10, cuerpo: 0x0d0d0d,
+        cuerpo_inactivo: 0x080808, barra: 0x004410, barra_inactiva: 0x051505,
+        titulo: 0x00ff41, boton_x: 0x00ff41, texto_boton_x: 0x000000,
+        texto_ventana: 0x00ff41, barra_tareas: 0x050505, fila_seleccion: 0x004410,
     },
 ];
 
@@ -574,7 +582,7 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
             linea_cromo(buffer, x + w - 28, y + 26, x + w - 8, y + 26, 1);
             dibujar_texto_i(buffer, x + w - 22, y + 9, 2, 0xffffff, "X");
         }
-        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico => {
+        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode => {
             panel_ultra(buffer, x, y, w, h, activa);
             let escala = if titulo.len() as i32 * 12 > w - 56 { 1 } else { 2 };
             texto_centrado(buffer, x + w / 2, y + if escala == 1 { 13 } else { 10 }, escala, t.titulo, titulo);
@@ -972,6 +980,21 @@ fn dibujar_fondo(buffer: &mut [u32], tiempo: f32) {
                 rect_alpha(buffer, ANCHO as i32 - 1 - x, 0, 1, ALTO as i32, 0x000000, (90 - x) as u32 / 2);
             }
         }
+        Estilo::Opencode => {
+            for p in buffer.iter_mut() { *p = 0x000000; }
+            // Matriz simple: puntos cayendo
+            for i in 0..120 {
+                let x = (i as i32 * 123 + 47).rem_euclid(ANCHO as i32);
+                let y = (i as i32 * 73 + (tiempo * 180.0) as i32).rem_euclid(ALTO as i32);
+                let r = (i as i32 * 31).rem_euclid(200);
+                if r < 80 {
+                    pixel(buffer, x, y, 0x00ff41);
+                }
+            }
+            // Borde retro consola
+            rectangulo_i(buffer, 10, 10, ANCHO as i32 - 20, ALTO as i32 - 20, 0x008820);
+            rectangulo_i(buffer, 12, 12, ANCHO as i32 - 24, ALTO as i32 - 24, 0x000000);
+        }
         Estilo::Gpu | Estilo::GpuClasico => {
             // Compute shader wgpu real; sin GPU, plasma procedural CPU
             if !gpu::dibujar(buffer, ANCHO, ALTO, tiempo,
@@ -1010,7 +1033,7 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
             rectangulo_i(buffer, 0, y0, ANCHO as i32, 48, 0x000000);
             linea_cromo(buffer, 0, y0, ANCHO as i32, y0, 1);
         }
-        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico => {
+        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode => {
             rect_alpha(buffer, 0, y0, ANCHO as i32, 48, 0x0a101f, 225);
             for dx in 0..ANCHO as i32 {
                 let c = mezclar_color(0xff7a1a, 0xff3d7e, dx as f32 / ANCHO as f32);
@@ -1028,10 +1051,10 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
         Estilo::Xp => (0x3d8a1e, 0xffffff),
         Estilo::Dark => (0xffffff, 0x000000),
         Estilo::Cristal => (0xffffff, 0x1c2a3a),
-        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico => (0xff7a1a, 0xffffff),
+        Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode => (0xff7a1a, 0xffffff),
         Estilo::Normal => (t.barra, t.titulo),
     };
-    if matches!(t.estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) {
+    if matches!(t.estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) {
         degradado_v(buffer, 14, y0 + 7, 118, 34, 0xffa03d, 0xe85d04);
     } else if matches!(t.estilo, Estilo::Xp) {
         degradado_v(buffer, 14, y0 + 7, 118, 34, 0x7ac74f, 0x3d8a1e);
@@ -1060,14 +1083,14 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
             Estilo::Dark => (0x000000, 0xffffff, 0xffffff, 0x000000),
             Estilo::Cristal => (0xffffff, 0x1c2a3a, 0x1c2a3a, 0xffffff),
             Estilo::Xp => (0x1c4fb8, 0xffffff, 0xffffff, 0x1c4fb8),
-            Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico => (0x121c30, 0xffffff, 0xff7a1a, 0xffffff),
+            Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode => (0x121c30, 0xffffff, 0xff7a1a, 0xffffff),
             Estilo::Normal => (t.cuerpo, t.texto, t.barra, t.titulo),
         };
         rectangulo_i(buffer, x, y0 + 7, ancho, 34, caja_bg);
         // Borde de la cajita
         let borde_caja = match t.estilo {
             Estilo::Dark => 0xe8e8e8,
-            Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico => 0x33415e,
+            Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode => 0x33415e,
             Estilo::Cristal => 0xffffff,
             _ => t.borde,
         };
@@ -2126,7 +2149,8 @@ fn main() {
     let mut en_temas = false;
     let mut tema_sel = indice_tema_actual();
     let mut tema_previo = indice_tema_actual();
-    let mut t_con_flecha = false;
+    let _t_con_flecha = false; // FIXME: Eliminar en refactor futura.
+
     let mut en_instrucciones = false;
     let mut ayuda_en_juego = false;
     let mut aviso_en_juego: Option<(String, std::time::Instant)> = None;
@@ -2262,40 +2286,13 @@ fn main() {
         {
             en_instrucciones = false;
         }
-        // T + flechas: cambia tema al instante. T sola (al soltar, sin
-        // flecha) abre el panel de temas.
-        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && ventana.is_key_down(Key::T) {
-            if ventana.is_key_pressed(Key::Right, KeyRepeat::No) {
-                t_con_flecha = true;
-                let i = (indice_tema_actual() + 1) % TEMAS.len();
-                poner_tema(i);
-                guardar_clave_config("tema", TEMAS[i].id);
-            }
-            if ventana.is_key_pressed(Key::Left, KeyRepeat::No) {
-                t_con_flecha = true;
-                let i = (indice_tema_actual() + TEMAS.len() - 1) % TEMAS.len();
-                poner_tema(i);
-                guardar_clave_config("tema", TEMAS[i].id);
-            }
-        }
+        // T: abre el panel de temas de inmediato.
         if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none()
-            && ventana.is_key_released(Key::T)
-        {
-            if !t_con_flecha {
-                en_temas = true;
-                tema_sel = indice_tema_actual();
-                tema_previo = indice_tema_actual();
-            }
-            t_con_flecha = false;
-        }
-        if en_juegos && !en_temas && jugando.is_none()
-            && (ventana.is_key_down(Key::LeftCtrl) || ventana.is_key_down(Key::RightCtrl))
             && ventana.is_key_pressed(Key::T, KeyRepeat::No)
         {
             en_temas = true;
             tema_sel = indice_tema_actual();
             tema_previo = indice_tema_actual();
-            blip_menu(880.0);
         }
         if en_temas {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && tema_sel + 1 < TEMAS.len() {
@@ -2321,6 +2318,16 @@ fn main() {
                 poner_tema(tema_previo);
                 en_temas = false;
             }
+        }
+        // Ctrl+T: abre el panel de temas cuando en juegos
+        if en_juegos && !en_temas && jugando.is_none()
+            && (ventana.is_key_down(Key::LeftCtrl) || ventana.is_key_down(Key::RightCtrl))
+            && ventana.is_key_pressed(Key::T, KeyRepeat::No)
+        {
+            en_temas = true;
+            tema_sel = indice_tema_actual();
+            tema_previo = indice_tema_actual();
+            blip_menu(880.0);
         }
         if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
             seleccion += 1;
@@ -2365,7 +2372,7 @@ fn main() {
                 juego_sel -= 1;
                 blip_menu(540.0);
             }
-            if matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) {
+            if matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) {
                 if (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && juego_sel + 1 < juegos.len() {
                     juego_sel += 1;
                     blip_menu(620.0);
@@ -2530,7 +2537,7 @@ fn main() {
                 ventana.set_target_fps(60);
                 dibujar_fondo(&mut buffer, tiempo);
                 dibujar_instrucciones(&mut buffer, &consola_actual_nombre, ingles, &mandos);
-                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
@@ -2628,7 +2635,7 @@ fn main() {
                     dibujar_fondo(&mut buffer, tiempo);
                     dibujar_ranuras(&mut buffer, &juego_actual_nombre,
                         guardar_ahora, ranura_sel, confirmar_reemplazo, ingles);
-                    if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+                    if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
                     ventana.update_with_buffer(&buffer, ANCHO, ALTO)
                         .expect("Error al dibujar");
                     continue;
@@ -2693,7 +2700,7 @@ fn main() {
                 }
                 dibujar_fondo(&mut buffer, tiempo);
                 dibujar_trucos(&mut buffer, &juego_actual_nombre, &trucos, truco_sel, ingles);
-                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 continue;
             }
@@ -2851,7 +2858,7 @@ fn main() {
             }
             continue;
         }
-        if en_juegos && !en_temas && matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) {
+        if en_juegos && !en_temas && matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) {
             // ---- Selector Ultra: carrusel horizontal de portadas ----
             let consola = &consolas[seleccion];
             dibujar_texto(&mut buffer, 64, 30, 3, 0xff9a3d,
@@ -3158,7 +3165,7 @@ fn main() {
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
-            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
@@ -3184,14 +3191,14 @@ fn main() {
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER APPLY  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER APLICAR  BORRAR VOLVER" });
-            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
         if en_remapeo {
             dibujar_remapeo(&mut buffer, &mandos, remapeo_sel, capturando_boton, ingles);
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER ASSIGN  ESC EXIT" } else { "ENTER ASIGNAR  ESC SALIR" });
-            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
@@ -3205,7 +3212,7 @@ fn main() {
                 dibujar_instrucciones(&mut buffer, &nombre, ingles, &mandos);
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
-            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
@@ -3219,7 +3226,7 @@ fn main() {
         // Carrusel horizontal de ventanas vintage, con vida: la tarjeta
         // crece al acercarse al centro, la activa flota, respira un
         // brillo que la recorre y su borde pulsa suave.
-        let ultra = matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico);
+        let ultra = matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode);
         if ultra {
             rect_redondeado(&mut buffer, 452, 34, 150, 34, 17, 0xff7a1a, 235);
             texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, match tema().estilo { Estilo::Gpu => "GPU", Estilo::GpuClasico => "GPU ORIGINAL", _ => "ULTRA" });
@@ -3238,6 +3245,8 @@ fn main() {
                 }
             }
         }
+        // Pie carrusel: T al presionar abre temas
+        dibujar_texto(&mut buffer, 50, 680, 2, tema().texto, "T TEMAS");
         for (i, c) in consolas.iter().enumerate() {
             let distancia = i as f32 - desplazamiento;
             if distancia.abs() > if ultra { 3.2 } else { 2.6 } { continue; }
@@ -3305,7 +3314,7 @@ fn main() {
         }
 
         dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS/PAD MOVE  ENTER/A PLAY  T THEMES  I HELP  M REMAP" } else { "FLECHAS/MANDO MOVER  ENTER/A JUGAR  T TEMAS  I AYUDA  M REMAPEAR" });
-        if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+        if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }
     if !pantalla_completa {
