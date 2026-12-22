@@ -8,6 +8,36 @@ como los emuladores de antes, pero rápido y sin menús eternos.
 cada consola. El código propio es Rust; los núcleos son proyectos
 externos con sus propias licencias.
 
+## Estado del proyecto: fase incompleta (beta)
+
+Óxido está en **fase incompleta, tipo beta**: ya se puede usar, pero
+todavía puede tener fallos, cosas a medio pulir y cambios de una
+versión a otra. No se promete estabilidad total.
+
+Se agradecen mucho los comentarios para mejorar y la gente que lo
+pruebe: si lo descargas y algo falla, se ve raro o no funciona en tu
+computadora, repórtalo en los *issues* del repo contando qué pasó,
+en qué sistema (Linux o Windows) y con qué consola/juego. Las ideas
+para mejorar también son bienvenidas.
+
+## Capturas
+
+El carrusel de consolas en sus 11 temas (`Ctrl+T` para cambiar):
+
+| Pastel | Oscuro |
+|---|---|
+| <img src="docs/capturas/tema-vintage.png" width="420" alt="Tema Pastel"> | <img src="docs/capturas/tema-oscuro.png" width="420" alt="Tema Oscuro"> |
+| **Game Boy Verde** | **Neón Rosa** |
+| <img src="docs/capturas/tema-gameboy.png" width="420" alt="Tema Game Boy Verde"> | <img src="docs/capturas/tema-vaporwave.png" width="420" alt="Tema Neón Rosa"> |
+| **Claro** | **Windows XP** |
+| <img src="docs/capturas/tema-claro.png" width="420" alt="Tema Claro"> | <img src="docs/capturas/tema-xp.png" width="420" alt="Tema Windows XP"> |
+| **Cristal** | **Negro Emo** |
+| <img src="docs/capturas/tema-cristal.png" width="420" alt="Tema Cristal"> | <img src="docs/capturas/tema-darkfantasy.png" width="420" alt="Tema Negro Emo"> |
+| **Óxido** | **Planeta Clásico** |
+| <img src="docs/capturas/tema-ultra.png" width="420" alt="Tema Óxido"> | <img src="docs/capturas/tema-gpu-original.png" width="420" alt="Tema Planeta Clásico"> |
+| **Planeta** | |
+| <img src="docs/capturas/tema-gpu.png" width="420" alt="Tema Planeta"> | |
+
 ## Consolas (25)
 
 Game Boy, Game Boy Advance, Nintendo Entertainment System,

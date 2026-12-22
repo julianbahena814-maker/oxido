@@ -44,3 +44,7 @@ ocr/
 opciones_nucleo.txt
 logros.txt
 contador.txt
+
+# Capturas del README si van al repo
+!docs/capturas/
+!docs/capturas/*.png

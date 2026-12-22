@@ -15,3 +15,7 @@ búsqueda y portadas de caja, guardado interno con autoguardado y 10
 ranuras de save state por juego. Es un frontend libretro completamente
 offline: no incluye juegos, ROMs, BIOS ni claves; cada quien pone los
 suyos.
+
+**Estado:** fase incompleta (beta). Se agradecen comentarios para
+mejorar y gente que lo pruebe y reporte fallos en los issues; todavía
+puede tener errores y no se promete estabilidad total.

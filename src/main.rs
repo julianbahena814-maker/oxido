@@ -2447,9 +2447,122 @@ fn leer_clave_config(clave: &str) -> Option<String> {
 }
 
 
+// Capturas del carrusel por tema, sin ventana: --capturar-temas <carpeta>
+// Renderiza el mismo carrusel del menu principal en un buffer y guarda
+// un PNG por tema (para el README). No toca config ni la instancia abierta.
+fn capturar_temas(carpeta: &std::path::Path) -> bool {
+    let consolas = cargar_consolas();
+    let favoritos = cargar_favoritos();
+    let seleccion = consolas.iter()
+        .position(|c| c.carpeta == "juegos/gameboy").unwrap_or(2);
+    let desplazamiento = seleccion as f32;
+    let tiempo = 1.0f32;
+    if std::fs::create_dir_all(carpeta).is_err() { return false; }
+    for (indice, t) in TEMAS.iter().enumerate() {
+        poner_tema(indice);
+        let mut buffer = vec![tema().fondo; ANCHO * ALTO];
+        dibujar_fondo(&mut buffer, tiempo);
+        dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, "Óxido");
+        dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, "ELIGE TU CONSOLA");
+        let ultra = matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico);
+        if ultra {
+            rect_redondeado(&mut buffer, 452, 34, 150, 34, 17, 0xff7a1a, 235);
+            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff,
+                match tema().estilo { Estilo::Gpu => "PLANETA", Estilo::GpuClasico => "CLASICO", _ => "OXIDO" });
+            for dx in 118..760 {
+                let c = mezclar_color(0xff7a1a, 0xff3d7e, (dx - 118) as f32 / 642.0);
+                pixel_alpha(&mut buffer, dx, 132, c, 170);
+            }
+            let total = consolas.len() as i32;
+            let inicio_puntos = ANCHO as i32 / 2 - total * 11;
+            for i in 0..total {
+                if i as usize == seleccion {
+                    rect_redondeado(&mut buffer, inicio_puntos + i * 22 - 4, 642, 26, 8, 4, 0xff7a1a, 255);
+                } else {
+                    circulo(&mut buffer, inicio_puntos + i * 22 + 4, 646, 4, 0x8aa0c8, 170);
+                }
+            }
+        }
+        for (i, c) in consolas.iter().enumerate() {
+            let distancia = i as f32 - desplazamiento;
+            if distancia.abs() > if ultra { 3.2 } else { 2.6 } { continue; }
+            let cx = ANCHO as i32 / 2 + (distancia * if ultra { 345.0 } else { 390.0 }) as i32;
+            let activa = i == seleccion;
+            let cerca = (1.0 - distancia.abs().min(1.0)).powf(1.5);
+            let (w, h) = if ultra {
+                ((252.0 + 132.0 * cerca) as i32, (336.0 + 108.0 * cerca) as i32)
+            } else {
+                ((300.0 + 50.0 * cerca) as i32, (370.0 + 60.0 * cerca) as i32)
+            };
+            let x = cx - w / 2;
+            let y = (if ultra { 146 } else { 150 })
+                + ((1.0 - cerca) * if ultra { 52.0 } else { 30.0 }) as i32;
+            if ultra && activa {
+                elipse(&mut buffer, cx, y + h + 26, 190, 20, 0xff7a1a, 62);
+                elipse(&mut buffer, cx, y + h + 26, 110, 12, 0xffb03d, 70);
+            }
+            if activa {
+                elipse(&mut buffer, cx, y + h + 22, 130, 14, 0x000000, 46);
+            }
+            ventana_vintage(&mut buffer, x, y, w, h,
+                &nombre_tarjeta(c, false).to_uppercase(), activa);
+            if c.carpeta == "favoritos" {
+                corazon(&mut buffer, cx - 72, y + h / 2 - 90, 18);
+                estrella(&mut buffer, cx + 44, y + h / 2 - 118, 6);
+                let conteo = format!("{} JUEGOS", favoritos.len());
+                dibujar_texto_i(&mut buffer, cx - conteo.len() as i32 * 9,
+                    y + h / 2 + 52, 3, tema().texto_ventana, &conteo);
+            } else if let Some(img) = &c.arte {
+                dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 8,
+                    if ultra { (238.0 + 66.0 * cerca) as i32 }
+                    else { (228.0 + 32.0 * cerca) as i32 },
+                    Some((x + 3, y + 30, w - 6, h - 33)));
+            } else {
+                dibujar_consola(&mut buffer, cx, y + h / 2 + 20, &c.nombre, activa);
+            }
+            if c.carpeta != "favoritos" && c.carpeta != "recientes"
+                && !consola_tiene_nucleo(c) {
+                texto_centrado(&mut buffer, cx, y + h - 58, 2, tema().acento,
+                    "SIN NUCLEO TODAVIA");
+            }
+            if ultra && !activa {
+                rect_alpha(&mut buffer, x, y, w, h, 0x04060d,
+                    ((1.0 - cerca) * 105.0) as u32);
+            }
+            if activa {
+                dibujar_texto_i(&mut buffer, cx - 60, y + h - 35, 2,
+                    tema().acento, "PRESS START");
+            }
+        }
+        dibujar_barra_tareas(&mut buffer,
+            "ENTER JUGAR  CTRL+T TEMAS  O ORDEN  D DESCARGAS  U NUBE  I AYUDA");
+        if !matches!(tema().estilo,
+            Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) {
+            scanlines(&mut buffer);
+        }
+        let mut img = image::RgbImage::new(ANCHO as u32, ALTO as u32);
+        for (i, px) in buffer.iter().enumerate() {
+            img.put_pixel((i % ANCHO) as u32, (i / ANCHO) as u32,
+                image::Rgb([(px >> 16) as u8, (px >> 8) as u8, *px as u8]));
+        }
+        let ruta = carpeta.join(format!("tema-{}.png", t.id));
+        if img.save(&ruta).is_err() {
+            println!("No se pudo guardar {}", ruta.display());
+            return false;
+        }
+        println!("Captura tema {} -> {}", t.id, ruta.display());
+    }
+    true
+}
+
 fn main() {
     // Modo prueba sin ventana: mi-emulador --probar <nucleo> <juego>
     let args: Vec<String> = std::env::args().collect();
+    // Capturas del carrusel por tema, sin ventana (README).
+    if args.len() == 3 && args[1] == "--capturar-temas" {
+        let ok = capturar_temas(std::path::Path::new(&args[2]));
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     // Nube headless: --nube-estado / --nube-subir / --nube-bajar
     if args.len() == 2 && args[1].starts_with("--nube") {
         match args[1].as_str() {
