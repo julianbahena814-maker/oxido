@@ -16,14 +16,14 @@ trap 'rm -rf "$TMP"' EXIT
 echo "== Assets (arte + nucleos ligeros) =="
 mkdir -p app/src/main/assets/cores app/src/main/assets/arte app/src/main/res/drawable
 for c in ps2 nds gameboy psx wii gba psp 3ds nes snes atari2600 n64 genesis xbox gamecube vita wiiu gamegear dreamcast saturn pce neogeo wonderswan jaguar; do
-    [ -f "app/src/main/assets/arte/.png" ] || cp "../arte/.png" "app/src/main/assets/arte/.png"
+    [ -f "app/src/main/assets/arte/$c.png" ] || cp "../arte/$c.png" "app/src/main/assets/arte/$c.png"
 done
 [ -f app/src/main/assets/arte/arcade.png ] || cp ../arte/mame.png app/src/main/assets/arte/arcade.png
 [ -f app/src/main/res/drawable/icono.png ] || cp ../arte/icono.png app/src/main/res/drawable/icono.png
 for c in gambatte mgba rustynes genesis_plus_gx snes9x stella2014 mednafen_pce mednafen_wswan melonds mednafen_psx; do
-    if [ ! -f "app/src/main/assets/cores/_libretro_android.so" ]; then
-        curl -sL -o "/tmp/.zip" "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/_libretro_android.so.zip"
-        unzip -qo "/tmp/.zip" -d app/src/main/assets/cores
+    if [ ! -f "app/src/main/assets/cores/${c}_libretro_android.so" ]; then
+        curl -sL -o "/tmp/${c}.zip" "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/${c}_libretro_android.so.zip"
+        unzip -qo "/tmp/${c}.zip" -d app/src/main/assets/cores
     fi
 done
 
