@@ -95,6 +95,18 @@ impl Estado {
 
 static ESTADO: Mutex<Option<Estado>> = Mutex::new(None);
 
+// Volumen de salida 0..=100, lo ajusta la interfaz con -/+ y M.
+// Vive fuera del Estado para que sobreviva entre juegos.
+static VOLUMEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+pub fn poner_volumen(porcentaje: u32) {
+    VOLUMEN.store(porcentaje.min(100), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn volumen() -> u32 {
+    VOLUMEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 // Nunca panicar en un callback: si el mutex quedo envenenado, se sigue.
 fn bloquear() -> std::sync::MutexGuard<'static, Option<Estado>> {
     ESTADO.lock().unwrap_or_else(|e| e.into_inner())
@@ -149,8 +161,10 @@ fn llenar<T: cpal::Sample + cpal::FromSample<f32>>(salida: &mut [T], canales: us
             return;
         }
     }
+    let ganancia = volumen() as f32 / 100.0;
     for frame in salida.chunks_mut(canales) {
         let (l, r) = estado.buffer.pop_front().unwrap_or((0.0, 0.0));
+        let (l, r) = (l * ganancia, r * ganancia);
         if canales == 1 {
             frame[0] = T::from_sample((l + r) * 0.5);
         } else {
@@ -287,6 +301,17 @@ mod pruebas {
         let salida = remuestrear(48000, 44100, &entrada);
         let esperado = 4800.0 * 44100.0 / 48000.0;
         assert!((salida.len() as f64 - esperado).abs() <= 2.0, "salieron {}", salida.len());
+    }
+
+    #[test]
+    fn volumen_con_tope() {
+        super::poner_volumen(70);
+        assert_eq!(super::volumen(), 70);
+        super::poner_volumen(250);
+        assert_eq!(super::volumen(), 100);
+        super::poner_volumen(0);
+        assert_eq!(super::volumen(), 0);
+        super::poner_volumen(100);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 // sin llenarla (como se hacia con GET_GAME_INFO_EXT o la version de
 // opciones) hacia que varios nucleos leyeran punteros basura y
 // crashearan al cargar (Genesis Plus GX, Beetle PCE, Dolphin, MAME).
-mod sonido;
+pub mod sonido;
 use libloading::{Library, Symbol};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_uint, c_void, CString};

@@ -458,13 +458,14 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 14] = if ingles {
+    let app: [(&str, &str); 16] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS MENU", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
          ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
          ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "T"),
-         ("SEARCH ALL CONSOLES", "/")]
+         ("SEARCH ALL CONSOLES", "/"), ("SCREENSHOT", "9"),
+         ("VOLUME / MUTE", "- + M")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
@@ -472,10 +473,11 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
          ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
          ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "T"),
-         ("BUSCAR EN TODAS", "/")]
+         ("BUSCAR EN TODAS", "/"), ("CAPTURA DE PANTALLA", "9"),
+         ("VOLUMEN / SILENCIO", "- + M")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 228 + i as i32 * 26;
+        let y = 228 + i as i32 * 22;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -2044,6 +2046,50 @@ fn dibujar_trucos(buffer: &mut [u32], nombre_juego: &str, trucos: &[Truco],
             if ingles { "CHEAT" } else { "TRUCO" }, sel + 1, trucos.len()));
 }
 
+// Volumen guardado en config.txt (clave volumen=0..100).
+fn leer_volumen_config() -> u32 {
+    let texto = std::fs::read_to_string(rutas::en_datos("config.txt"))
+        .unwrap_or_default();
+    for linea in texto.lines() {
+        if let Some(valor) = linea.trim().strip_prefix("volumen=") {
+            if let Ok(v) = valor.trim().parse::<u32>() {
+                return v.min(100);
+            }
+        }
+    }
+    100
+}
+
+// Captura del frame actual a capturas/<juego>-<segundos>.png en la
+// carpeta de datos.
+fn guardar_captura(nombre_juego: &str) -> bool {
+    let frame = juego::FRAME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(f) = &*frame else { return false };
+    let mut img = image::RgbImage::new(f.ancho as u32, f.alto as u32);
+    for (i, px) in f.pixeles.iter().enumerate() {
+        let x = (i % f.ancho) as u32;
+        let y = (i / f.ancho) as u32;
+        img.put_pixel(x, y, image::Rgb([
+            (px >> 16) as u8, (px >> 8) as u8, *px as u8,
+        ]));
+    }
+    drop(frame);
+    let carpeta = rutas::en_datos("capturas");
+    if std::fs::create_dir_all(&carpeta).is_err() {
+        return false;
+    }
+    let segundos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ruta = carpeta.join(format!("{nombre_juego}-{segundos}.png"));
+    let ok = img.save(&ruta).is_ok();
+    if ok {
+        println!("Captura guardada: {}", ruta.display());
+    }
+    ok
+}
+
 fn main() {
     // Modo prueba sin ventana: mi-emulador --probar <nucleo> <juego>
     let args: Vec<String> = std::env::args().collect();
@@ -2243,6 +2289,7 @@ fn main() {
     let mut modo_orden: u8 = 0; // 0 alfabetico, 1 al azar, 2 famosos
     let mut ingles = false;
     poner_tema(leer_tema_config());
+    juego::sonido::poner_volumen(leer_volumen_config());
     let mut en_temas = false;
     let mut tema_sel = indice_tema_actual();
     let mut tema_previo = indice_tema_actual();
@@ -2910,6 +2957,42 @@ fn main() {
                     if ok { "GUARDADO INTERNO".into() } else { "SIN GUARDADO INTERNO".into() },
                     std::time::Instant::now() + std::time::Duration::from_secs(2),
                 ));
+            }
+            // Captura de pantalla con 9: PNG en capturas/.
+            if numero_presionado(&ventana, 9) {
+                let ok = guardar_captura(&juego_actual_nombre);
+                aviso_en_juego = Some((
+                    if ok {
+                        if ingles { "SCREENSHOT SAVED".into() }
+                        else { "CAPTURA GUARDADA".into() }
+                    } else if ingles { "SCREENSHOT FAILED".into() }
+                    else { "NO SE PUDO CAPTURAR".into() },
+                    std::time::Instant::now() + std::time::Duration::from_secs(2),
+                ));
+            }
+            // Volumen con - y +, silencio con M. Se guarda en config.
+            {
+                let actual = juego::sonido::volumen();
+                let nuevo = if ventana.is_key_pressed(Key::Minus, KeyRepeat::Yes) {
+                    Some(actual.saturating_sub(10))
+                } else if ventana.is_key_pressed(Key::Equal, KeyRepeat::Yes) {
+                    Some((actual + 10).min(100))
+                } else if ventana.is_key_pressed(Key::M, KeyRepeat::No) {
+                    Some(if actual == 0 { 100 } else { 0 })
+                } else {
+                    None
+                };
+                if let Some(v) = nuevo {
+                    juego::sonido::poner_volumen(v);
+                    guardar_clave_config("volumen", &v.to_string());
+                    aviso_en_juego = Some((
+                        if v == 0 {
+                            if ingles { "MUTED".into() } else { "SILENCIO".into() }
+                        } else if ingles { format!("VOLUME {v}%") }
+                        else { format!("VOLUMEN {v}%") },
+                        std::time::Instant::now() + std::time::Duration::from_secs(2),
+                    ));
+                }
             }
             // Trucos con C: menu para elegir uno por uno (pausa).
             if ventana.is_key_pressed(Key::C, KeyRepeat::No) {
