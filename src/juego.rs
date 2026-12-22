@@ -1137,31 +1137,6 @@ mod hw {
         }
     }
 
-    // Mupen64Plus con angrylion presenta por OpenGL pero no pide
-    // contexto con SET_HW_RENDER: se le crea uno antes de cargar.
-    pub fn crear_contexto_preventivo() {
-        if HW.lock().unwrap().is_some() {
-            return;
-        }
-        let mut cb = RetroHwRenderCallback {
-            context_type: 1,
-            context_reset: None,
-            get_current_framebuffer: None,
-            get_proc_address: None,
-            depth: true,
-            stencil: true,
-            bottom_left_origin: true,
-            version_major: 3,
-            version_minor: 3,
-            cache_context: false,
-            context_destroy: None,
-            debug_context: false,
-        };
-        unsafe {
-            set_hw_render(&mut cb as *mut RetroHwRenderCallback as *mut c_void);
-        }
-    }
-
     // Tras cargar el juego: avisar al nucleo que el contexto esta listo.
     pub fn llamar_context_reset() {
         let reset = {
@@ -1286,7 +1261,6 @@ mod hw {
     pub unsafe fn set_hw_render(_data: *mut std::ffi::c_void) -> bool {
         false
     }
-    pub fn crear_contexto_preventivo() {}
     pub fn soltar_contexto() {}
     pub fn tomar_contexto() {}
     pub fn llamar_context_reset() {}

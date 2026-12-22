@@ -1,4 +1,3 @@
-mod libretro;
 mod juego;
 mod rutas;
 
@@ -43,6 +42,7 @@ fn blip_menu(frecuencia: f32) {
         }
     });
 }
+use std::collections::HashMap;
 use std::path::Path;
 
 const ANCHO: usize = 1280;
@@ -1050,9 +1050,8 @@ fn filtrar_juegos(todos: &[String], busqueda: &str) -> Vec<String> {
     todos.iter().filter(|j| j.to_lowercase().contains(&b)).cloned().collect()
 }
 
-fn portada_para(carpeta: &str, juego: &str) -> Option<Imagen> {
-    let stem = juego.rsplit_once('.').map(|(s, _)| s).unwrap_or(juego);
-    for ruta in [
+fn rutas_portada(carpeta: &str, stem: &str) -> [String; 10] {
+    [
         format!("arte/portadas/{stem}.png"),
         format!("arte/portadas/{stem}.jpg"),
         format!("portadas/{stem}.png"),
@@ -1063,12 +1062,78 @@ fn portada_para(carpeta: &str, juego: &str) -> Option<Imagen> {
         format!("{carpeta}/{stem}.jpg"),
         format!("arte/{stem}.png"),
         format!("arte/{stem}.jpg"),
-    ] {
-        if let Some(img) = cargar_imagen(&rutas::en_base(&ruta)) {
-            return Some(img);
-        }
+    ]
+}
+
+// Cache en memoria del selector de juegos. Antes cada frame leia de
+// disco: el datos/<titulo>.txt del juego elegido y, si el juego no
+// tenia portada, reintentaba las 10 rutas candidatas en cada frame
+// (la cache de portada solo guardaba aciertos); ademas ordenar por
+// multijugador releia el .txt en cada comparacion del sort. Ahora
+// lista por consola, datos y existencia de portada se leen una sola
+// vez por sesion del selector, y cambiar de consola dentro del
+// selector reusa lo ya cargado. Se invalida al entrar al selector
+// desde el carrusel, para recoger ROMs, portadas o datos nuevos
+// (p. ej. tras correr buscar_portadas/datos, binarios externos que
+// la GUI no lanza) sin tener que reabrir la app.
+#[derive(Default)]
+struct CacheSelector {
+    juegos_por_consola: HashMap<&'static str, Vec<String>>,
+    datos_por_titulo: HashMap<String, Option<String>>,
+    // clave "carpeta/juego" -> ruta de la portada, None si no tiene
+    portada_por_juego: HashMap<String, Option<String>>,
+}
+
+impl CacheSelector {
+    fn invalidar(&mut self) {
+        self.juegos_por_consola.clear();
+        self.datos_por_titulo.clear();
+        self.portada_por_juego.clear();
     }
-    None
+
+    fn juegos(&mut self, carpeta: &'static str) -> Vec<String> {
+        self.juegos_por_consola
+            .entry(carpeta)
+            .or_insert_with(|| listar_juegos(carpeta))
+            .clone()
+    }
+
+    fn datos(&mut self, stem: &str) -> Option<&str> {
+        if !self.datos_por_titulo.contains_key(stem) {
+            let texto =
+                std::fs::read_to_string(rutas::en_base(&format!("datos/{stem}.txt"))).ok();
+            self.datos_por_titulo.insert(stem.to_string(), texto);
+        }
+        self.datos_por_titulo.get(stem).and_then(|d| d.as_deref())
+    }
+
+    fn jugadores(&mut self, nombre: &str) -> u32 {
+        let stem = nombre.rsplit_once('.').map(|(s, _)| s).unwrap_or(nombre);
+        self.datos(stem)
+            .and_then(|d| d.lines().nth(2).and_then(|l| l.trim().parse().ok()))
+            .unwrap_or(1)
+    }
+
+    // Imagen de la portada, si tiene. La primera vez se prueban las
+    // rutas candidatas y se recuerda cual funciono (o que ninguna);
+    // despues se carga directo de esa ruta, sin sondear el disco.
+    fn portada(&mut self, carpeta: &str, juego: &str) -> Option<Imagen> {
+        let clave = format!("{carpeta}/{juego}");
+        if let Some(ruta) = self.portada_por_juego.get(&clave) {
+            return ruta
+                .as_ref()
+                .and_then(|r| cargar_imagen(&rutas::en_base(r)));
+        }
+        let stem = juego.rsplit_once('.').map(|(s, _)| s).unwrap_or(juego);
+        for ruta in rutas_portada(carpeta, stem) {
+            if let Some(img) = cargar_imagen(&rutas::en_base(&ruta)) {
+                self.portada_por_juego.insert(clave, Some(ruta));
+                return Some(img);
+            }
+        }
+        self.portada_por_juego.insert(clave, None);
+        None
+    }
 }
 
 
@@ -1085,7 +1150,7 @@ const FAMOSOS: &[&str] = &[
     "solitario", "casino", "ruleta", "monopoly", "risk", "clue",
 ];
 
-fn ordenar_juegos(juegos: &mut Vec<String>, modo: u8) {
+fn ordenar_juegos(juegos: &mut Vec<String>, modo: u8, cache: &mut CacheSelector) {
     match modo {
         0 => juegos.sort(),
         1 => {
@@ -1108,15 +1173,14 @@ fn ordenar_juegos(juegos: &mut Vec<String>, modo: u8) {
             juegos.sort_by(|a, b| rango(a).cmp(&rango(b)).then_with(|| a.cmp(b)));
         }
         _ => {
-            // Multijugador primero, segun datos/<titulo>.txt linea 3
-            let jugadores = |nombre: &String| -> u32 {
-                let stem = nombre.rsplit_once('.').map(|(s, _)| s).unwrap_or(nombre);
-                std::fs::read_to_string(rutas::en_base(&format!("datos/{stem}.txt")))
-                    .ok()
-                    .and_then(|d| d.lines().nth(2).and_then(|l| l.trim().parse().ok()))
-                    .unwrap_or(1)
-            };
-            juegos.sort_by(|a, b| jugadores(b).cmp(&jugadores(a)).then_with(|| a.cmp(b)));
+            // Multijugador primero, segun datos/<titulo>.txt linea 3.
+            // Se lee una vez por juego (con cache), no por comparacion.
+            let mut con_jugadores: Vec<(u32, String)> = juegos
+                .drain(..)
+                .map(|nombre| (cache.jugadores(&nombre), nombre))
+                .collect();
+            con_jugadores.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            juegos.extend(con_jugadores.into_iter().map(|(_, nombre)| nombre));
         }
     }
 }
@@ -1600,7 +1664,10 @@ fn main() {
     let mut enter_listo = true;
     let mut juegos_todos: Vec<String> = Vec::new();
     let mut busqueda = String::new();
-    let mut portada_cache: Option<(String, Imagen)> = None;
+    // (clave, imagen): None dentro = ese juego no tiene portada,
+    // para no reintentar buscarla en cada frame.
+    let mut portada_cache: Option<(String, Option<Imagen>)> = None;
+    let mut cache_selector = CacheSelector::default();
     let mut modo_orden: u8 = 0; // 0 alfabetico, 1 al azar, 2 famosos
     let mut ingles = false;
     poner_tema(leer_tema_config());
@@ -1741,8 +1808,10 @@ fn main() {
         if enter_listo && !en_juegos && !en_temas && !en_instrucciones && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
             enter_listo = false;
             if let Some(c) = consolas.get(seleccion) {
-                juegos_todos = listar_juegos(c.carpeta);
-                ordenar_juegos(&mut juegos_todos, modo_orden);
+                cache_selector.invalidar();
+                portada_cache = None;
+                juegos_todos = cache_selector.juegos(c.carpeta);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
@@ -1782,7 +1851,7 @@ fn main() {
             }
             if jugando.is_none() && ventana.is_key_pressed(Key::Tab, KeyRepeat::No) {
                 modo_orden = (modo_orden + 1) % 4;
-                ordenar_juegos(&mut juegos_todos, modo_orden);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 juegos = filtrar_juegos(&juegos_todos, &busqueda);
                 juego_sel = 0;
             }
@@ -1798,16 +1867,16 @@ fn main() {
             // Izquierda/derecha cambia de consola sin salir del selector
             if jugando.is_none() && ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && seleccion + 1 < consolas.len() {
                 seleccion += 1;
-                juegos_todos = listar_juegos(consolas[seleccion].carpeta);
-                ordenar_juegos(&mut juegos_todos, modo_orden);
+                juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
             }
             if jugando.is_none() && ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && seleccion > 0 {
                 seleccion -= 1;
-                juegos_todos = listar_juegos(consolas[seleccion].carpeta);
-                ordenar_juegos(&mut juegos_todos, modo_orden);
+                juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
@@ -2139,10 +2208,10 @@ fn main() {
             if let Some(j) = juegos.get(juego_sel) {
                 let clave = format!("{}/{j}", consola.carpeta);
                 if portada_cache.as_ref().map(|(k, _)| k) != Some(&clave) {
-                    portada_cache = portada_para(consola.carpeta, j)
-                        .map(|img| (clave.clone(), img));
+                    let img = cache_selector.portada(consola.carpeta, j);
+                    portada_cache = Some((clave, img));
                 }
-                if let Some((_, img)) = &portada_cache {
+                if let Some((_, Some(img))) = &portada_cache {
                     ventana_vintage(&mut buffer, 880, 150, 320, 470, if ingles { "COVER" } else { "PORTADA" }, true);
                     dibujar_imagen(&mut buffer, img, 1040, 370, 260, None);
                     dibujo_portada = true;
@@ -2156,13 +2225,19 @@ fn main() {
             // Ano y descripcion abajo de la portada
             if let Some(j) = juegos.get(juego_sel) {
                 let stem = j.rsplit_once('.').map(|(s, _)| s).unwrap_or(j);
-                if let Ok(datos) = std::fs::read_to_string(rutas::en_base(&format!("datos/{stem}.txt"))) {
+                // El texto vive en la cache: parsear sin leer disco
+                // en cada frame.
+                let parseado = cache_selector.datos(stem).map(|datos| {
                     let mut lineas = datos.lines();
-                    let ano = lineas.next().unwrap_or("");
-                    let descripcion = lineas.collect::<Vec<_>>().join(" ").to_uppercase();
+                    let ano = lineas.next().unwrap_or("").to_string();
+                    let descripcion =
+                        lineas.collect::<Vec<_>>().join(" ").to_uppercase();
+                    (ano, descripcion)
+                });
+                if let Some((ano, descripcion)) = parseado {
                     let descripcion = if ingles { descripcion } else { traducir_genero(&descripcion) };
                     if !ano.is_empty() {
-                        dibujar_texto(&mut buffer, 905, 545, 3, acento_ventana(), ano);
+                        dibujar_texto(&mut buffer, 905, 545, 3, acento_ventana(), &ano);
                     }
                     // Envolver por palabras para que no se salga de la ventana
                     let mut linea = String::new();
