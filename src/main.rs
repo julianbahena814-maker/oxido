@@ -5001,15 +5001,15 @@ fn main() {
             let contador_desc = if !contador.0 {
                 if ingles { "OFF: NOTHING IS SENT".to_string() } else { "APAGADO: NO SE MANDA NADA".to_string() }
             } else if let Some(total) = contador.2 {
-                if ingles { format!("USERS: {} + WEEKLY GAME NAMES ONLY", total) }
-                else { format!("USUARIOS: {} + JUEGOS SEMANALES, SIN NOMBRE", total) }
+                if ingles { format!("USERS: {}", total) }
+                else { format!("USUARIOS: {}", total) }
             } else if contador.1 {
-                if ingles { "COUNTED + WEEKLY GAME NAMES, NO USERNAME".to_string() }
-                else { "YA CONTASTE + JUEGOS SEMANALES, SIN NOMBRE".to_string() }
+                if ingles { "COUNTED".to_string() }
+                else { "YA CONTASTE".to_string() }
             } else if ingles {
-                "ON: COUNTS ONCE + WEEKLY GAME NAMES ONLY".to_string()
+                "ON: COUNTS ONCE".to_string()
             } else {
-                "PRENDIDO: 1 VEZ + JUEGOS DE LA SEMANA, SIN NOMBRE".to_string()
+                "PRENDIDO: 1 VEZ".to_string()
             };
             let items: Vec<(String, String)> = if ingles {
                 vec![("SIGN IN WITH GOOGLE".into(), "OPENS TERMINAL + BROWSER, YOUR ACCOUNT".into()),
