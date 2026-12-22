@@ -10,11 +10,11 @@ externos con sus propias licencias.
 
 ## Consolas (25)
 
-Game Boy, Game Boy Advance, NES, Super Nintendo, Sega Genesis,
-Nintendo 64, PlayStation, PSP, Nintendo DS, GameCube, Wii, Dreamcast,
-Sega Saturn, Arcade (MAME), PC Engine, Nintendo 3DS, Atari 2600,
-Game Gear, Neo Geo, WonderSwan, PlayStation 2, Xbox, Wii U, PS Vita
-y Atari Jaguar.
+Game Boy, Game Boy Advance, Nintendo Entertainment System,
+Super Nintendo Entertainment System, Sega Genesis, Nintendo 64,
+PlayStation, PlayStation Portable, Nintendo DS, Nintendo GameCube,
+Nintendo Wii, Sega Dreamcast, Sega Saturn, Arcade (MAME), NEC PC Engine,
+Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlayStation 2, Microsoft Xbox, Nintendo Wii U, PlayStation Vita y Atari Jaguar.
 
 ## Características
 

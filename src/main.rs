@@ -280,28 +280,28 @@ fn cargar_consolas() -> Vec<Consola> {
     let conocidas: [(&str, &str, &[(&str, &str)]); 25] = [
         ("Game Boy", "juegos/gameboy", &[("gambatte_libretro", "Gambatte"), ("boytacean_libretro", "Boytacean")]),
         ("Game Boy Advance", "juegos/gba", &[("mgba_libretro", "mGBA")]),
-        ("Nintendo NES", "juegos/nes", &[("rustynes_libretro", "RustyNES"), ("mesen_libretro", "Mesen")]),
-        ("Super Nintendo", "juegos/snes", &[("bsnes_libretro", "bsnes")]),
+        ("Nintendo Entertainment System", "juegos/nes", &[("rustynes_libretro", "RustyNES"), ("mesen_libretro", "Mesen")]),
+        ("Super Nintendo Entertainment System", "juegos/snes", &[("bsnes_libretro", "bsnes")]),
         ("Sega Genesis", "juegos/genesis", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
         ("Nintendo 64", "juegos/n64", &[("parallel_n64_libretro", "ParaLLEl N64"), ("mupen64plus_next_libretro", "Mupen64Plus-Next")]),
         ("PlayStation", "juegos/psx", &[("mednafen_psx_libretro", "Beetle PSX")]),
-        ("PSP", "juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
+        ("PlayStation Portable", "juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
         ("Nintendo DS", "juegos/nds", &[("melonds_libretro", "melonDS")]),
-        ("GameCube", "juegos/gamecube", &[("dolphin_libretro", "Dolphin")]),
-        ("Wii", "juegos/wii", &[("dolphin_libretro", "Dolphin")]),
-        ("Dreamcast", "juegos/dreamcast", &[("flycast_libretro", "Flycast")]),
+        ("Nintendo GameCube", "juegos/gamecube", &[("dolphin_libretro", "Dolphin")]),
+        ("Nintendo Wii", "juegos/wii", &[("dolphin_libretro", "Dolphin")]),
+        ("Sega Dreamcast", "juegos/dreamcast", &[("flycast_libretro", "Flycast")]),
         ("Sega Saturn", "juegos/saturn", &[("yabause_libretro", "Yabause")]),
         ("Arcade", "juegos/arcade", &[("mame_libretro", "MAME")]),
-        ("PC Engine", "juegos/pce", &[("mednafen_pce_libretro", "Beetle PCE")]),
+        ("NEC PC Engine", "juegos/pce", &[("mednafen_pce_libretro", "Beetle PCE")]),
         ("Nintendo 3DS", "juegos/3ds", &[("citra_libretro", "Citra")]),
         ("Atari 2600", "juegos/atari2600", &[("stella2014_libretro", "Stella")]),
-        ("Game Gear", "juegos/gamegear", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
-        ("Neo Geo", "juegos/neogeo", &[("fbneo_libretro", "FinalBurn Neo"), ("mame_libretro", "MAME")]),
-        ("WonderSwan", "juegos/wonderswan", &[("mednafen_wswan_libretro", "Beetle WonderSwan")]),
+        ("Sega Game Gear", "juegos/gamegear", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
+        ("SNK Neo Geo", "juegos/neogeo", &[("fbneo_libretro", "FinalBurn Neo"), ("mame_libretro", "MAME")]),
+        ("Bandai WonderSwan", "juegos/wonderswan", &[("mednafen_wswan_libretro", "Beetle WonderSwan")]),
         ("PlayStation 2", "juegos/ps2", &[("play_libretro", "Play!")]),
-        ("Xbox", "juegos/xbox", &[("xemu_libretro", "xemu")]),
-        ("Wii U", "juegos/wiiu", &[("cemu_libretro", "Cemu")]),
-        ("PS Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
+        ("Microsoft Xbox", "juegos/xbox", &[("xemu_libretro", "xemu")]),
+        ("Nintendo Wii U", "juegos/wiiu", &[("cemu_libretro", "Cemu")]),
+        ("PlayStation Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
         ("Atari Jaguar", "juegos/jaguar", &[("virtualjaguar_libretro", "Virtual Jaguar"), ("mame_libretro", "MAME")]),
     ];
     // Favoritos va primero, a la izquierda de Game Boy: no es una
@@ -367,7 +367,7 @@ fn botones_consola(nombre: &str, ingles: bool) -> Vec<(String, String)> {
     }
     // Consolas con L2/R2
     let con_l2r2 = ["playstation", "xbox", "wii u", "vita", "3ds"];
-    if con_l2r2.iter().any(|c| n.contains(c)) && !n.contains("psp") {
+    if con_l2r2.iter().any(|c| n.contains(c)) && !n.contains("portable") {
         lista.push(("L2".into(), "E".into()));
         lista.push(("R2".into(), "R".into()));
     }
@@ -376,7 +376,7 @@ fn botones_consola(nombre: &str, ingles: bool) -> Vec<(String, String)> {
         lista.push(("SELECT".into(), "SHIFT".into()));
     }
     // Analogico: todavia no hay mapeo de teclado
-    let con_analogico = ["nintendo 64", "playstation", "psp", "gamecube",
+    let con_analogico = ["nintendo 64", "playstation", "portable", "gamecube",
         "wii", "dreamcast", "3ds", "xbox", "vita"];
     if con_analogico.iter().any(|c| n.contains(c)) {
         lista.push((
@@ -493,6 +493,10 @@ fn dibujar_remapeo(buffer: &mut [u32], mandos: &mando::Mandos, sel: usize,
 
 fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &str, activa: bool) {
     let t = tema();
+    // Nombres originales largos (Super Nintendo Entertainment
+    // System) en escala 1 para que nunca se recorten en la barra.
+    let escala_titulo = if titulo.len() as i32 * 12 > w - 48 { 1 } else { 2 };
+    let y_titulo = if escala_titulo == 1 { 12 } else { 8 };
     let borde = if activa { t.borde } else { t.borde_inactivo };
     let cuerpo = if activa { t.cuerpo } else { t.cuerpo_inactivo };
     let barra = if activa { t.barra } else { t.barra_inactiva };
@@ -505,8 +509,8 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
                         if activa { 0x1c4fb8 } else { 0x7a9cc6 });
             rectangulo_i(buffer, x + 2, y + 2, w - 4, 3, 0x9fc4f7);
             rectangulo_i(buffer, x + 3, y + 30, w - 6, h - 33, cuerpo);
-            dibujar_texto_i(buffer, x + 11, y + 9, 2, 0x1c3a6a, titulo);
-            dibujar_texto_i(buffer, x + 10, y + 8, 2, t.titulo, titulo);
+            dibujar_texto_i(buffer, x + 11, y + y_titulo + 1, escala_titulo, 0x1c3a6a, titulo);
+            dibujar_texto_i(buffer, x + 10, y + y_titulo, escala_titulo, t.titulo, titulo);
             degradado_v(buffer, x + w - 30, y + 5, 22, 21, 0xf2a08a, 0xc84a32);
             rectangulo_i(buffer, x + w - 30, y + 5, 22, 2, 0xffd8c8);
             dibujar_texto_i(buffer, x + w - 24, y + 8, 2, 0xffffff, "X");
@@ -524,7 +528,7 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
             for i in 0..w.min(220) {
                 rect_alpha(buffer, x + i, y + 2, 2, 26 - i / 12, 0xffffff, 60);
             }
-            dibujar_texto_i(buffer, x + 12, y + 9, 2, t.titulo, titulo);
+            dibujar_texto_i(buffer, x + 12, y + y_titulo + 1, escala_titulo, t.titulo, titulo);
             circulo(buffer, x + w - 20, y + 15, 10, t.boton_x, 230);
             dibujar_texto_i(buffer, x + w - 26, y + 9, 2, 0xffffff, "X");
         }
@@ -537,8 +541,8 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
             rectangulo_i(buffer, x + 2, y + 2, w - 4, 28, 0x161616);
             linea_cromo(buffer, x + 2, y + 30, x + w - 2, y + 30, 1);
             marco_sigil(buffer, x, y, w, h, activa);
-            rectangulo_i(buffer, x + 8, y + 5, (titulo.len() as i32) * 12 + 14, 22, 0x000000);
-            dibujar_texto_i(buffer, x + 16, y + 9, 2, t.titulo, titulo);
+            rectangulo_i(buffer, x + 8, y + 5, (titulo.len() as i32) * 6 * escala_titulo as i32 + 14, 22, 0x000000);
+            dibujar_texto_i(buffer, x + 16, y + y_titulo + 1, escala_titulo, t.titulo, titulo);
             rectangulo_i(buffer, x + w - 28, y + 6, 20, 20, 0x000000);
             linea_cromo(buffer, x + w - 28, y + 6, x + w - 8, y + 6, 1);
             linea_cromo(buffer, x + w - 28, y + 26, x + w - 8, y + 26, 1);
@@ -548,7 +552,7 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
             rectangulo_i(buffer, x, y, w, h, borde);
             rectangulo_i(buffer, x + 3, y + 3, w - 6, h - 6, cuerpo);
             rectangulo_i(buffer, x + 3, y + 3, w - 6, 26, barra);
-            dibujar_texto_i(buffer, x + 10, y + 8, 2, t.titulo, titulo);
+            dibujar_texto_i(buffer, x + 10, y + y_titulo, escala_titulo, t.titulo, titulo);
             rectangulo_i(buffer, x + w - 28, y + 6, 20, 20, t.boton_x);
             dibujar_texto_i(buffer, x + w - 22, y + 9, 2, t.texto_boton_x, "X");
         }
@@ -2480,14 +2484,16 @@ fn main() {
         if en_juegos {
             let consola = &consolas[seleccion];
             dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
-            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, &nombre_tarjeta(consola, ingles).to_uppercase());
+            let nombre_selector = nombre_tarjeta(consola, ingles).to_uppercase();
+            let escala_nombre = if nombre_selector.len() > 20 { 2 } else { 3 };
+            dibujar_texto(&mut buffer, 118, 95, escala_nombre, tema().texto, &nombre_selector);
             let modo_texto = match modo_orden {
                 0 => if ingles { "SORT: A-Z (TAB)" } else { "ORDEN: ALFABETICO (TAB)" },
                 1 => if ingles { "SORT: RANDOM (TAB)" } else { "ORDEN: AL AZAR (TAB)" },
                 2 => if ingles { "SORT: FAMOUS (TAB)" } else { "ORDEN: FAMOSOS (TAB)" },
                 _ => if ingles { "SORT: MULTIPLAYER (TAB)" } else { "ORDEN: MULTIJUGADOR (TAB)" },
             };
-            dibujar_texto(&mut buffer, 480, 95, 2, tema().texto, modo_texto);
+            dibujar_texto(&mut buffer, 760, 95, 2, tema().texto, modo_texto);
             ventana_vintage(&mut buffer, 80, 150, 760, 470, "GAME", true);
             carpeta_icono(&mut buffer, 120, 190);
             let ruta_texto = if consola.carpeta == "favoritos" {
@@ -2522,18 +2528,39 @@ fn main() {
                         corazon(&mut buffer, 118, y + 2, 2);
                         x_texto = 142;
                     }
-                    let mut etiqueta = nombre_juego
+                    let titulo = nombre_juego
                         .rsplit_once(".")
                         .map(|(s, _)| s)
                         .unwrap_or(nombre_juego)
                         .to_uppercase();
-                    // En Favoritos cada fila dice de que consola es.
-                    if consola.carpeta == "favoritos" {
-                        if let Some(real) = consolas.iter().find(|c| c.carpeta == *carpeta_juego) {
-                            etiqueta = format!("{etiqueta} - {}", real.nombre.to_uppercase());
-                        }
+                    // La fila vive dentro de la ventana (80..840):
+                    // titulo recortado con ".." si no cabe, y en
+                    // Favoritos la consola va a la derecha en chico,
+                    // con su espacio reservado para que no se encimen.
+                    let etiqueta_consola = if consola.carpeta == "favoritos" {
+                        consolas
+                            .iter()
+                            .find(|c| c.carpeta == *carpeta_juego)
+                            .map(|real| real.nombre.to_uppercase())
+                    } else {
+                        None
+                    };
+                    let ancho_etiqueta = etiqueta_consola
+                        .as_ref()
+                        .map(|e| e.len() as i32 * 12 + 18)
+                        .unwrap_or(0);
+                    let max_titulo = ((825 - x_texto - ancho_etiqueta) / 18).max(4) as usize;
+                    let titulo = if titulo.chars().count() > max_titulo {
+                        let corte: String = titulo.chars().take(max_titulo - 2).collect();
+                        format!("{corte}..")
+                    } else {
+                        titulo
+                    };
+                    dibujar_texto_i(&mut buffer, x_texto, y, 3, tema().texto_ventana, &titulo);
+                    if let Some(etiqueta) = etiqueta_consola {
+                        let x_etiqueta = 825 - etiqueta.len() as i32 * 12;
+                        dibujar_texto_i(&mut buffer, x_etiqueta, y + 5, 2, acento_ventana(), &etiqueta);
                     }
-                    dibujar_texto_i(&mut buffer, x_texto, y, 3, tema().texto_ventana, &etiqueta);
                 }
                 if juegos.len() > visibles {
                     dibujar_texto(&mut buffer, 720, 245, 2, tema().texto_ventana, &format!("{}/{}", juego_sel + 1, juegos.len()));
