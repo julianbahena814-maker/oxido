@@ -458,22 +458,24 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 13] = if ingles {
+    let app: [(&str, &str); 14] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS MENU", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
          ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
-         ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "T")]
+         ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "T"),
+         ("SEARCH ALL CONSOLES", "/")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
          ("TRUCOS (MENU)", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
          ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
          ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
-         ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "T")]
+         ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "T"),
+         ("BUSCAR EN TODAS", "/")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 228 + i as i32 * 28;
+        let y = 228 + i as i32 * 26;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -1441,6 +1443,25 @@ fn carpeta_icono(buffer: &mut [u32], x: i32, y: i32) {
 }
 
 
+// Todos los juegos de todas las consolas reales (sin Favoritos ni
+// Recientes, que ya mezclan), como (carpeta, archivo). Para el
+// buscador global con la tecla /.
+fn todos_los_juegos(
+    cache: &mut CacheSelector,
+    consolas: &[Consola],
+) -> Vec<(String, String)> {
+    let mut todos = Vec::new();
+    for consola in consolas {
+        if consola.carpeta == "favoritos" || consola.carpeta == "recientes" {
+            continue;
+        }
+        for juego in cache.juegos(consola.carpeta) {
+            todos.push((consola.carpeta.to_string(), juego));
+        }
+    }
+    todos
+}
+
 fn filtrar_juegos(todos: &[(String, String)], busqueda: &str) -> Vec<(String, String)> {
     if busqueda.is_empty() {
         return todos.to_vec();
@@ -2209,6 +2230,8 @@ fn main() {
     let mut enter_listo = true;
     let mut juegos_todos: Vec<(String, String)> = Vec::new();
     let mut busqueda = String::new();
+    // Buscador global (/): la lista trae juegos de las 25 consolas.
+    let mut busqueda_global = false;
     // (clave, imagen): None dentro = ese juego no tiene portada,
     // para no reintentar buscarla en cada frame.
     let mut portada_cache: Option<(String, Option<Imagen>)> = None;
@@ -2427,6 +2450,7 @@ fn main() {
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
                 portada_cache = None;
+                busqueda_global = false;
                 juegos_todos = juegos_de_tarjeta(&mut cache_selector, c, &favoritos, &recientes);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                 busqueda.clear();
@@ -2436,6 +2460,23 @@ fn main() {
                 blip_menu(880.0);
                 println!("Abriendo juegos de {}: {}", c.nombre, juegos.len());
             }
+        }
+        // / en el carrusel: buscador global entre las 25 consolas.
+        if !en_juegos && !en_temas && !en_instrucciones && !en_remapeo
+            && jugando.is_none()
+            && ventana.is_key_pressed(Key::Slash, KeyRepeat::No)
+        {
+            cache_selector.invalidar();
+            portada_cache = None;
+            busqueda_global = true;
+            juegos_todos = todos_los_juegos(&mut cache_selector, &consolas);
+            ordenar_juegos(&mut juegos_todos, 0, &mut cache_selector, "global");
+            busqueda.clear();
+            juegos = juegos_todos.clone();
+            juego_sel = 0;
+            en_juegos = true;
+            blip_menu(880.0);
+            println!("Buscador global: {} juegos", juegos.len());
         }
         if en_juegos && !en_temas && jugando.is_none() {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && juego_sel + 1 < juegos.len() {
@@ -2501,6 +2542,30 @@ fn main() {
                     }
                 }
             }
+            // / alterna entre buscar en todas las consolas o solo en
+            // la tarjeta actual; el texto buscado se conserva.
+            if jugando.is_none() && ventana.is_key_pressed(Key::Slash, KeyRepeat::No) {
+                busqueda_global = !busqueda_global;
+                juegos_todos = if busqueda_global {
+                    todos_los_juegos(&mut cache_selector, &consolas)
+                } else {
+                    juegos_de_tarjeta(
+                        &mut cache_selector,
+                        &consolas[seleccion],
+                        &favoritos,
+                        &recientes,
+                    )
+                };
+                ordenar_juegos(
+                    &mut juegos_todos,
+                    if busqueda_global { 0 } else { modo_orden },
+                    &mut cache_selector,
+                    if busqueda_global { "global" } else { consolas[seleccion].carpeta },
+                );
+                juegos = filtrar_juegos(&juegos_todos, &busqueda);
+                juego_sel = 0;
+                blip_menu(990.0);
+            }
             if jugando.is_none() && ventana.is_key_pressed(Key::Tab, KeyRepeat::No) {
                 modo_orden = (modo_orden + 1) % 4;
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
@@ -2523,6 +2588,7 @@ fn main() {
             // Izquierda/derecha cambia de consola sin salir del selector
             if jugando.is_none() && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
                 seleccion += 1;
+                busqueda_global = false;
                 juegos_todos =
                     juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos, &recientes);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
@@ -2532,6 +2598,7 @@ fn main() {
             }
             if jugando.is_none() && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
                 seleccion -= 1;
+                busqueda_global = false;
                 juegos_todos =
                     juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos, &recientes);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
@@ -3418,6 +3485,19 @@ mod pruebas_recientes {
         assert_eq!(lista.len(), MAX_RECIENTES);
         assert_eq!(lista[0].1, "Juego10.nes");
         assert_eq!(lista.iter().filter(|(_, j)| j == "Juego10.nes").count(), 1);
+    }
+
+    #[test]
+    fn busqueda_global_filtra_entre_consolas() {
+        let todos = vec![
+            ("juegos/gameboy".to_string(), "Tetris.gb".to_string()),
+            ("juegos/nes".to_string(), "Super Mario Bros.nes".to_string()),
+            ("juegos/snes".to_string(), "Mario Kart.sfc".to_string()),
+        ];
+        assert_eq!(filtrar_juegos(&todos, "mario").len(), 2);
+        assert_eq!(filtrar_juegos(&todos, "TETRIS").len(), 1);
+        assert_eq!(filtrar_juegos(&todos, "").len(), 3);
+        assert!(filtrar_juegos(&todos, "zelda").is_empty());
     }
 
     #[test]
