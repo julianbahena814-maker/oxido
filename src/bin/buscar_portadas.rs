@@ -69,6 +69,12 @@ fn imagen_valida(ruta: &str) -> bool {
 }
 
 fn limpiar(nombre: &str) -> Vec<String> {
+    // Subtitulo tras el segundo " - " fuera: "Pokemon - Yellow
+    // Version - Special Pikachu Edition" es Pokemon Yellow.
+    let nombre = match nombre.match_indices(" - ").nth(1) {
+        Some((i, _)) => &nombre[..i],
+        None => nombre,
+    };
     let mut limpio = String::new();
     let mut dentro = false;
     for c in nombre.chars() {
@@ -115,11 +121,39 @@ fn curl_texto(url: &str) -> Option<String> {
 }
 
 fn curl_archivo(url: &str, destino: &str) -> bool {
-    Command::new("curl")
+    let ok = Command::new("curl")
         .args(["-fsL", "--max-time", "20", "-o", destino, url])
         .status()
-        .map(|s| s.success() && imagen_valida(destino))
-        .unwrap_or(false)
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok && imagen_valida(destino) {
+        return true;
+    }
+    // libretro-thumbnails guarda algunas portadas como symlink en git:
+    // raw.githubusercontent devuelve el nombre del archivo destino
+    // como texto (p. ej. "Pokemon - Crystal Version (USA).png").
+    // Se sigue ese nombre en la misma carpeta del repo.
+    if ok {
+        if let Ok(texto) = std::fs::read_to_string(destino) {
+            let nombre = texto.trim();
+            if nombre.len() < 200 && nombre.ends_with(".png") && !nombre.contains('/') {
+                if let Some((base, _)) = url.rsplit_once('/') {
+                    let url_real = format!("{base}/{}", codificar(nombre));
+                    let ok2 = Command::new("curl")
+                        .args(["-fsL", "--max-time", "20", "-o", destino, &url_real])
+                        .status()
+                        .map(|s| s.success() && imagen_valida(destino))
+                        .unwrap_or(false);
+                    if ok2 {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    // Nunca dejar un archivo invalido contando como portada.
+    std::fs::remove_file(destino).ok();
+    false
 }
 
 fn codificar(texto: &str) -> String {
