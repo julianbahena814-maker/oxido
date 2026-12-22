@@ -1,0 +1,7 @@
+target/
+cores/
+juegos/
+guardados/
+*.srm
+respaldos/
+config.txt
