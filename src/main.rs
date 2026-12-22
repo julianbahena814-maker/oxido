@@ -369,22 +369,22 @@ fn cargar_consolas() -> Vec<Consola> {
         },
     ];
     for (nombre_consola, carpeta, nucleos) in conocidas {
+        // Las 25 consolas salen siempre en el carrusel, aunque todavia
+        // no haya nucleo en cores/ ni juegos: el paquete instalado
+        // trae cores/ vacio y antes solo se veian Favoritos/Recientes.
+        // La cadena completa queda guardada; al lanzar se saltan los
+        // nucleos que no existan y se avisa en pantalla si falta.
         let opciones: Vec<NucleoOpcion> = nucleos
             .iter()
-            .filter(|(base, _)| {
-                rutas::en_base(&format!("cores/{base}.{EXTENSION_NUCLEO}")).exists()
-            })
             .map(|(base, nombre)| NucleoOpcion { base, nombre })
             .collect();
-        if !opciones.is_empty() {
-            lista.push(Consola {
-                arte: arte_para(carpeta),
-                nombre: nombre_consola.to_string(),
-                carpeta,
-                nucleos: opciones,
-                version: String::new(),
-            });
-        }
+        lista.push(Consola {
+            arte: arte_para(carpeta),
+            nombre: nombre_consola.to_string(),
+            carpeta,
+            nucleos: opciones,
+            version: String::new(),
+        });
     }
     // Orden elegido por el usuario (menu O): config orden=gameboy,nes,...
     // Favoritos y Recientes siempre primero; las no listadas al final.
@@ -416,6 +416,15 @@ fn cargar_consolas() -> Vec<Consola> {
         lista[2..].sort_by_key(|c| pos(c));
     }
     lista
+}
+
+// ¿Algun nucleo de la consola existe en cores/? Favoritos y
+// Recientes no tienen nucleos propios: devuelven false y no se
+// les dibuja el aviso de "sin nucleo".
+fn consola_tiene_nucleo(c: &Consola) -> bool {
+    c.nucleos.iter().any(|o| {
+        rutas::en_base(&format!("cores/{}.{EXTENSION_NUCLEO}", o.base)).exists()
+    })
 }
 
 fn guardar_orden_consolas(consolas: &[Consola]) {
@@ -1260,6 +1269,21 @@ fn dibujar_fondo(buffer: &mut [u32], tiempo: f32) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+// Aviso temporal del menu, centrado sobre la barra de tareas.
+fn dibujar_aviso_menu(
+    buffer: &mut [u32],
+    aviso: &Option<(String, std::time::Instant)>,
+) {
+    if let Some((texto, hasta)) = aviso {
+        if std::time::Instant::now() < *hasta {
+            let ancho = texto.chars().count() as i32 * 12 + 36;
+            rect_alpha(buffer, 640 - ancho / 2, 618, ancho, 34, 0x000000, 200);
+            texto_centrado(buffer, 640, 627, 2, 0xffffff, texto);
         }
     }
 }
@@ -2756,6 +2780,8 @@ fn main() {
     let mut en_instrucciones = false;
     let mut ayuda_en_juego = false;
     let mut aviso_en_juego: Option<(String, std::time::Instant)> = None;
+    // Aviso temporal fuera de juego (p. ej. falta el nucleo).
+    let mut aviso_menu: Option<(String, std::time::Instant)> = None;
     // Menu de ranuras: Some(true) guardar, Some(false) cargar.
     let mut menu_ranuras: Option<bool> = None;
     let mut ranura_sel: usize = 0;
@@ -3371,6 +3397,9 @@ fn main() {
                     for opcion in &c.nucleos {
                         let ruta_nucleo =
                             rutas::en_base(&format!("cores/{}.{EXTENSION_NUCLEO}", opcion.base));
+                        if !ruta_nucleo.exists() {
+                            continue;
+                        }
                         match juego::Juego::cargar(
                             &ruta_nucleo.to_string_lossy(),
                             &ruta_juego.to_string_lossy(),
@@ -3435,7 +3464,21 @@ fn main() {
                             }
                             jugando = Some(juego_cargado);
                         }
-                        None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
+                        None => {
+                            println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre);
+                            aviso_menu = Some((
+                                if consola_tiene_nucleo(c) {
+                                    if ingles { "COULD NOT LOAD THE GAME".into() }
+                                    else { "NO SE PUDO CARGAR EL JUEGO".into() }
+                                } else if ingles {
+                                    "NO CORE YET: PUT IT IN THE CORES FOLDER".into()
+                                } else {
+                                    "SIN NUCLEO TODAVIA: PONLO EN LA CARPETA CORES".into()
+                                },
+                                std::time::Instant::now()
+                                    + std::time::Duration::from_secs(4),
+                            ));
+                        }
                     }
                 }
             }
@@ -4627,6 +4670,7 @@ fn main() {
                     rect_redondeado(&mut buffer, 490, 662, (300.0 * avance).max(14.0) as i32, 6, 3, 0xff7a1a, 255);
                 }
             }
+            dibujar_aviso_menu(&mut buffer, &aviso_menu);
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CAROUSEL  ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "FLECHAS CARRUSEL  ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -4784,6 +4828,7 @@ fn main() {
                     }
                 }
             }
+            dibujar_aviso_menu(&mut buffer, &aviso_menu);
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
@@ -5139,6 +5184,12 @@ fn main() {
             } else {
                 dibujar_consola(&mut buffer, cx, y + h / 2 + 20, &c.nombre, activa);
             }
+            if c.carpeta != "favoritos" && c.carpeta != "recientes"
+                && !consola_tiene_nucleo(c)
+            {
+                texto_centrado(&mut buffer, cx, y + h - 58, 2, tema().acento,
+                    if ingles { "NO CORE YET" } else { "SIN NUCLEO TODAVIA" });
+            }
             if ultra && !activa {
                 rect_alpha(&mut buffer, x, y, w, h, 0x04060d, ((1.0 - cerca) * 105.0) as u32);
             }
@@ -5201,6 +5252,7 @@ fn main() {
             }
         }
 
+        dibujar_aviso_menu(&mut buffer, &aviso_menu);
         dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  O ORDER  D DOWNLOADS  U CLOUD  I HELP" } else { "ENTER JUGAR  CTRL+T TEMAS  O ORDEN  D DESCARGAS  U NUBE  I AYUDA" });
         if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
@@ -5210,6 +5262,27 @@ fn main() {
         if es_tamano_guardable(a, h, &monitor) {
             guardar_config_ventana(a, h);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_consolas {
+    use super::*;
+
+    #[test]
+    fn carrusel_trae_las_25_consolas_siempre() {
+        let consolas = cargar_consolas();
+        assert_eq!(consolas.len(), 27);
+        assert_eq!(consolas[0].carpeta, "favoritos");
+        assert_eq!(consolas[1].carpeta, "recientes");
+        let reales: Vec<&str> = consolas[2..].iter().map(|c| c.carpeta).collect();
+        assert_eq!(reales.len(), 25);
+        for carpeta in ["juegos/ps2", "juegos/nes", "juegos/jaguar"] {
+            assert!(reales.contains(&carpeta), "falta {carpeta}");
+        }
+        // Cada consola real conserva su cadena de nucleos aunque el
+        // archivo no exista todavia en cores/.
+        assert!(consolas[2..].iter().all(|c| !c.nucleos.is_empty()));
     }
 }
 
