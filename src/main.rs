@@ -473,6 +473,30 @@ fn tamano_para_monitor(monitor: &Monitor) -> (usize, usize) {
     (ancho, ancho * 9 / 16)
 }
 
+// La ventana normal nunca abre mas grande que el 90% del monitor (con
+// el tope de tamano_para_monitor), venga el tamano de config.txt o de
+// donde sea: en Sway una ventana del tamano del monitor se recorta. Si
+// el tamano guardado se pasa, se escala hacia abajo manteniendo 16:9.
+fn limitar_tamano_ventana(ancho: usize, alto: usize, monitor: &Monitor) -> (usize, usize) {
+    let (max_ancho, max_alto) = tamano_para_monitor(monitor);
+    if ancho <= max_ancho && alto <= max_alto {
+        return (ancho, alto);
+    }
+    let escala = (max_ancho as f32 / ancho as f32).min(max_alto as f32 / alto as f32);
+    let ancho = ((ancho as f32 * escala) as usize).max(320);
+    (ancho, ancho * 9 / 16)
+}
+
+// Un tamano casi igual al monitor no es una preferencia del usuario: es
+// la pantalla completa o el gestor de ventanas (Sway) acomodando la
+// ventana a todo el workspace. Guardarlo envenena config.txt y la
+// proxima apertura sale recortada, asi que no se guarda ni se adopta
+// como tamano a restaurar al salir de pantalla completa.
+fn es_tamano_guardable(ancho: usize, alto: usize, monitor: &Monitor) -> bool {
+    (ancho as f32) < monitor.ancho as f32 * 0.95
+        && (alto as f32) < monitor.alto as f32 * 0.95
+}
+
 // El tamano de ventana se recuerda entre sesiones en la carpeta de datos.
 fn leer_config_ventana() -> Option<(usize, usize)> {
     let texto = std::fs::read_to_string(rutas::en_datos("config.txt")).ok()?;
@@ -562,7 +586,7 @@ fn main() {
         alto: 1080,
     });
     let (mut ventana_ancho, mut ventana_alto) = match leer_config_ventana() {
-        Some((a, h)) if a <= monitor.ancho && h <= monitor.alto => (a, h),
+        Some((a, h)) => limitar_tamano_ventana(a, h, &monitor),
         _ if monitor_detectado.is_some() => tamano_para_monitor(&monitor),
         _ => (ANCHO, ALTO),
     };
@@ -601,9 +625,11 @@ fn main() {
                 pantalla_completa = false;
             } else {
                 let (a, h) = ventana.get_size();
-                ventana_ancho = a;
-                ventana_alto = h;
-                guardar_config_ventana(a, h);
+                if es_tamano_guardable(a, h, &monitor) {
+                    ventana_ancho = a;
+                    ventana_alto = h;
+                    guardar_config_ventana(a, h);
+                }
                 ventana = crear_ventana(monitor.ancho, monitor.alto, true);
                 ventana.set_position(monitor.x as isize, monitor.y as isize);
                 pantalla_completa = true;
@@ -614,7 +640,10 @@ fn main() {
             let tamano = ventana.get_size();
             if tamano == tamano_estable {
                 frames_estable += 1;
-                if frames_estable == 60 && tamano != (ventana_ancho, ventana_alto) {
+                if frames_estable == 60
+                    && tamano != (ventana_ancho, ventana_alto)
+                    && es_tamano_guardable(tamano.0, tamano.1, &monitor)
+                {
                     ventana_ancho = tamano.0;
                     ventana_alto = tamano.1;
                     guardar_config_ventana(tamano.0, tamano.1);
@@ -970,6 +999,8 @@ fn main() {
     }
     if !pantalla_completa {
         let (a, h) = ventana.get_size();
-        guardar_config_ventana(a, h);
+        if es_tamano_guardable(a, h, &monitor) {
+            guardar_config_ventana(a, h);
+        }
     }
 }
