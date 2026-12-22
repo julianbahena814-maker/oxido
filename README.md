@@ -18,8 +18,9 @@ Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlaySt
 
 ## Características
 
-- Carrusel vintage con arte pixel de cada consola y 11 temas (tecla `T`,
-  o `T` + flechas para cambiar al instante).
+- Carrusel vintage con arte pixel de cada consola y 11 temas
+  (`Ctrl+T` abre el menu de temas, o `T` + flechas para cambiar al
+  instante; `T` sola no hace nada).
 - Sección **Favoritos** a la izquierda del carrusel, con los juegos
   marcados de cualquier consola (Ctrl+F o Y del mando en el
   selector; se guardan en favoritos.txt).
