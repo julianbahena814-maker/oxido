@@ -373,16 +373,11 @@ fn copiar_juego(
     }
 }
 
-fn es_carpeta_saltada(nombre: &str) -> bool {
-    // Ocultas y basura conocida: ahi no viven juegos del usuario
-    // y escanearlas solo tarda y mete ruido.
-    nombre.starts_with('.')
-        || matches!(nombre, "node_modules" | "__pycache__" | "snap")
-}
-
 // Escanea `raiz` (carpeta personal) y copia los juegos hallados
-// a `destino_juegos/<consola>/`. Salta `excluir` (destino e
-// instalacion de Oxido), enlaces simbolicos y carpetas ocultas.
+// a `destino_juegos/<consola>/`. Busca en TODAS las carpetas,
+// incluidas ocultas y el proyecto/instalacion de Oxido; solo
+// salta `excluir` (la carpeta destino, para no copiarse a si
+// mismo) y enlaces simbolicos, para evitar bucles.
 // Actualiza estado/progreso compartidos con el menu.
 pub fn detectar(
     raiz: &Path,
@@ -392,6 +387,7 @@ pub fn detectar(
     progreso: &Arc<Mutex<(usize, usize)>>,
 ) -> Resumen {
     let mut resumen = Resumen::default();
+    let _ = std::fs::create_dir_all(destino_juegos);
     let excluidas: Vec<PathBuf> = excluir
         .iter()
         .filter_map(|p| p.canonicalize().ok())
@@ -417,10 +413,7 @@ pub fn detectar(
             }
             let ruta = entrada.path();
             if tipo.is_dir() {
-                let nombre = entrada.file_name().to_string_lossy().to_lowercase();
-                if !es_carpeta_saltada(&nombre) {
-                    pila.push((ruta, profundidad + 1));
-                }
+                pila.push((ruta, profundidad + 1));
                 continue;
             }
             if !tipo.is_file() {
@@ -604,5 +597,38 @@ mod pruebas {
 
         let _ = std::fs::remove_dir_all(&raiz);
         let _ = std::fs::remove_dir_all(&destino);
+    }
+
+    #[test]
+    fn detecta_en_proyecto_y_carpetas_ocultas() {
+        let raiz = dir_temporal("todos");
+        let destino = raiz.join("Documentos/Oxido/juegos");
+        let mut nes = vec![0u8; 40976];
+        nes[0..4].copy_from_slice(b"NES\x1a");
+        // Juego dentro del proyecto de Oxido y otro en carpeta oculta.
+        let proyecto = raiz.join("Proyectos/mi-emulador/juegos/nes");
+        std::fs::create_dir_all(&proyecto).unwrap();
+        std::fs::write(proyecto.join("Proyecto.nes"), &nes).unwrap();
+        let oculta = raiz.join(".local/share/oxido/juegos/nes");
+        std::fs::create_dir_all(&oculta).unwrap();
+        std::fs::write(oculta.join("Oculto.nes"), &nes).unwrap();
+        // Uno ya en el destino: no se recopia a si mismo.
+        let en_destino = destino.join("nes");
+        std::fs::create_dir_all(&en_destino).unwrap();
+        std::fs::write(en_destino.join("YaEstaba.nes"), &nes).unwrap();
+
+        let estado = Arc::new(Mutex::new(String::new()));
+        let progreso = Arc::new(Mutex::new((0usize, 0usize)));
+        let r = detectar(&raiz, &destino, &[destino.clone()], &estado, &progreso);
+        assert_eq!(r.encontrados, 2);
+        assert_eq!(r.copiados, 2);
+        assert!(destino.join("nes/Proyecto.nes").is_file());
+        assert!(destino.join("nes/Oculto.nes").is_file());
+        assert!(!destino.join("nes/YaEstaba (2).nes").exists());
+        // Originales intactos: copiar, nunca cortar.
+        assert!(proyecto.join("Proyecto.nes").is_file());
+        assert!(oculta.join("Oculto.nes").is_file());
+
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 }

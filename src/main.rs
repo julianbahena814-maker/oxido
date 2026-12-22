@@ -3153,10 +3153,10 @@ fn main() {
                                     match rutas::carpeta_personal() {
                                         Some(raiz) => {
                                             let destino = rutas::en_base("juegos");
-                                            let excluir = vec![
-                                                destino.clone(),
-                                                rutas::base().clone(),
-                                            ];
+                                            // Solo el destino: buscar en
+                                            // todas las carpetas, incluido
+                                            // el proyecto/instalacion.
+                                            let excluir = vec![destino.clone()];
                                             Some(detector::detectar(
                                                 &raiz, &destino, &excluir,
                                                 &estado, &progreso))
