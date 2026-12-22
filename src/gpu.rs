@@ -1,6 +1,7 @@
 // Fondo del tema PLANETA: compute shader WGSL real con wgpu
 // (Vulkan en Linux, DX12 en Windows, Metal en macOS). Se renderiza a
-// media resolucion (640x360) y se escala al buffer 1280x720 de minifb;
+// resolucion completa del buffer 1280x720 de minifb (antes 640x360
+// duplicado por pixel: el planeta se veia en bloques);
 // la interfaz (tarjetas, textos) se sigue dibujando en CPU encima.
 // El render corre en un hilo aparte: la interfaz nunca espera a la
 // GPU ni a la descarga del frame, asi el carrusel no se traba.
@@ -9,8 +10,8 @@
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-pub const ANCHO_GPU: u32 = 640;
-pub const ALTO_GPU: u32 = 360;
+pub const ANCHO_GPU: u32 = 1280;
+pub const ALTO_GPU: u32 = 720;
 
 const SHADER: &str = r#"
 struct Uniformes {
@@ -150,8 +151,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             var base = vec3<f32>(0.92, 0.40, 0.10);
             if (material > 0.5) { base = vec3<f32>(1.0, 0.72, 0.34); }
             // Textura procedural sobre la superficie 3D
-            let textura = ruido(punto.xy * 4.0 + punto.z * 2.0) * 0.65
-                + ruido(punto.xy * 9.0 - punto.z * 3.0) * 0.35;
+            let textura = ruido(punto.xy * 4.0 + punto.z * 2.0) * 0.50
+                + ruido(punto.xy * 9.0 - punto.z * 3.0) * 0.30
+                + ruido(punto.xy * 20.0 + punto.z * 6.0) * 0.20;
             base *= 0.72 + textura * 0.55;
             var sombreado = base * (0.10 + difusa * 0.95)
                 + vec3<f32>(1.0, 0.85, 0.65) * especular * 0.85
@@ -439,19 +441,10 @@ pub fn dibujar(buffer: &mut [u32], ancho: usize, alto: usize, tiempo: f32, clasi
     let guardia = comp.ultimo.read().unwrap();
     let Some(frame) = &*guardia else { return false };
     let (gw, gh) = (ANCHO_GPU as usize, ALTO_GPU as usize);
-    if ancho == gw * 2 && alto == gh * 2 && buffer.len() >= ancho * alto {
-        // Escalado x2 exacto sin divisiones: cada pixel se duplica y
-        // cada fila se copia a la siguiente.
-        for sy in 0..gh {
-            let src = &frame[sy * gw..(sy + 1) * gw];
-            let (fila0, fila1) = buffer[sy * 2 * ancho..(sy * 2 + 2) * ancho]
-                .split_at_mut(ancho);
-            for (dst, &px) in fila0.chunks_exact_mut(2).zip(src) {
-                dst[0] = px;
-                dst[1] = px;
-            }
-            fila1.copy_from_slice(fila0);
-        }
+    if ancho == gw && alto == gh && buffer.len() >= ancho * alto {
+        // Misma resolucion que el buffer: copia directa, sin escalar
+        // ni pixelar. El render pesado va en el hilo GPU a 30 fps.
+        buffer[..ancho * alto].copy_from_slice(&frame[..ancho * alto]);
     } else {
         for y in 0..alto {
             let sy = y * gh / alto.max(1);
