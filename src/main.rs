@@ -1,7 +1,9 @@
 mod extras;
 mod gpu;
 mod juego;
+mod logros;
 mod mando;
+mod nube;
 mod rutas;
 
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
@@ -477,7 +479,7 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
     // Atajos de la app con su contexto: la M remapea fuera del
     // juego (carrusel/instrucciones) y silencia dentro del juego.
-    let app: [(&str, &str); 26] = if ingles {
+    let app: [(&str, &str); 29] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOT + PHOTO", "5"),
          ("LOAD SLOT + PHOTO", "8"), ("FLUSH IN-GAME SAVE", "6"),
          ("CHEATS MENU", "C"), ("HELP", "I"), ("EXIT GAME", "ESC"),
@@ -490,7 +492,9 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D"),
          ("REWIND (HOLD)", "BACKSPACE"), ("RESTART GAME", "4"),
          ("NOTES / GUIDE", "N"), ("OCR TRANSLATE", "L"),
-         ("ACCESSIBILITY", "G"), ("CHALLENGES / ONLINE", "J / P")]
+         ("ACCESSIBILITY", "G"), ("CHALLENGES / ONLINE", "J / P"),
+         ("CORE OPTIONS (GAME)", "O"), ("ACHIEVEMENTS RA (GAME)", "T"),
+         ("CLOUD DRIVE (CAROUSEL)", "U")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURA+FOTO", "5"),
          ("CARGAR RANURA+FOTO", "8"), ("GUARDAR INTERNO A DISCO", "6"),
@@ -504,10 +508,12 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D"),
          ("REBOBINAR (MANTEN)", "BORRAR"), ("REINICIAR JUEGO", "4"),
          ("NOTAS / GUIA", "N"), ("OCR TRADUCIR", "L"),
-         ("ACCESIBILIDAD", "G"), ("RETOS / ONLINE", "J / P")]
+         ("ACCESIBILIDAD", "G"), ("RETOS / ONLINE", "J / P"),
+         ("OPCIONES NUCLEO (JUEGO)", "O"), ("LOGROS RA (JUEGO)", "T"),
+         ("NUBE DRIVE (CARRUSEL)", "U")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 212 + i as i32 * 15;
+        let y = 208 + i as i32 * 14;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -758,8 +764,13 @@ fn degradado_redondeado(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i
 fn panel_ultra(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, activa: bool) {
     rect_redondeado(buffer, x + 5, y + 10, w, h, 22, 0x000000, if activa { 120 } else { 80 });
     if activa {
-        for g in 1..=3 {
-            rect_redondeado(buffer, x - g, y - g, w + g * 2, h + g * 2, 22 + g, 0xff7a1a, 34 / g as u32);
+        // Glow redondeado y suave: muchas capas finas que se apagan,
+        // sin el borde cuadrado/escalonado de pocas capas fuertes.
+        for g in 1..=10 {
+            let alfa = (26.0 * (1.0 - g as f32 / 11.0).powi(2)).round() as u32;
+            if alfa > 0 {
+                rect_redondeado(buffer, x - g, y - g, w + g * 2, h + g * 2, 22 + g, 0xff7a1a, alfa);
+            }
         }
     }
     rect_redondeado(buffer, x, y, w, h, 22, if activa { 0xff9a3d } else { 0x33415e }, 255);
@@ -777,11 +788,21 @@ fn panel_ultra(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, activa: bool)
             }
         }
     }
-    // Linea de acento cobre -> rosa siguiendo el borde superior, solo
-    // donde la curva ya es recta para que no corte las esquinas.
-    for dx in 22..w - 22 {
+    // Linea de acento cobre -> rosa siguiendo la curva superior del
+    // borde (no recta cortada antes de las esquinas): para cada
+    // columna se busca el primer pixel dentro del redondeado y se
+    // pinta ahi, desvaneciendo en los extremos de la curva.
+    for dx in 2..w - 2 {
         let c = mezclar_color(0xff7a1a, 0xff3d7e, dx as f32 / w.max(1) as f32);
-        rectangulo_i(buffer, x + dx, y + 2, 1, 3, c);
+        for dy in 0..24 {
+            if cobertura_redondeado(x + dx, y + dy, x, y, w, h, 22) > 0.5 {
+                let borde = (dx.min(w - dx) as f32 / 22.0).clamp(0.0, 1.0);
+                let alfa = (235.0 * borde).round() as u32;
+                pixel_alpha(buffer, x + dx, y + dy + 1, c, alfa);
+                pixel_alpha(buffer, x + dx, y + dy + 2, c, alfa / 2);
+                break;
+            }
+        }
     }
 }
 fn texto_centrado(buffer: &mut [u32], cx: i32, y: i32, escala: usize, color: u32, texto: &str) {
@@ -2165,7 +2186,7 @@ fn guardar_captura(nombre_juego: &str) -> bool {
 // ---- Paneles extras en juego (N notas, L OCR, G accesibilidad,
 // J retos, P online): pausan el juego como trucos/ranuras. ----
 #[derive(Clone, Copy, PartialEq)]
-enum PanelExtra { Notas, Ocr, Accesibilidad, Retos, Online }
+enum PanelExtra { Notas, Ocr, Accesibilidad, Retos, Online, OpcionesNucleo, Logros }
 
 fn envolver_texto(texto: &str, max: usize) -> Vec<String> {
     let mut lineas: Vec<String> = Vec::new();
@@ -2214,6 +2235,75 @@ fn leer_clave_config(clave: &str) -> Option<String> {
 fn main() {
     // Modo prueba sin ventana: mi-emulador --probar <nucleo> <juego>
     let args: Vec<String> = std::env::args().collect();
+    // Nube headless: --nube-estado / --nube-subir / --nube-bajar
+    if args.len() == 2 && args[1].starts_with("--nube") {
+        match args[1].as_str() {
+            "--nube-estado" => {
+                let estado = match nube::estado() {
+                    nube::EstadoNube::SinRclone => "SIN_RCLONE",
+                    nube::EstadoNube::SinCuenta => "SIN_CUENTA",
+                    nube::EstadoNube::Listo => "LISTO",
+                };
+                println!("NUBE {estado} remotos={:?}", nube::remotos());
+            }
+            "--nube-subir" => match nube::sincronizar_bloqueante(true) {
+                Ok(m) => println!("NUBE_OK {m}"),
+                Err(e) => println!("NUBE_ERROR {e}"),
+            },
+            "--nube-bajar" => match nube::sincronizar_bloqueante(false) {
+                Ok(m) => println!("NUBE_OK {m}"),
+                Err(e) => println!("NUBE_ERROR {e}"),
+            },
+            _ => println!("NUBE_ERROR uso: --nube-estado|--nube-subir|--nube-bajar"),
+        }
+        return;
+    }
+    // Logros headless: --logros-estado (sin tocar la cuenta de nadie)
+    if args.len() == 2 && args[1] == "--logros-estado" {
+        match logros::sesion_guardada() {
+            Some((usuario, _)) => println!("LOGROS sesion_guardada={usuario}"),
+            None => println!("LOGROS sin_sesion"),
+        }
+        return;
+    }
+    // Hash RA headless: --logros-hash <ruta del juego>
+    if args.len() == 3 && args[1] == "--logros-hash" {
+        let ruta = std::path::Path::new(&args[2]);
+        let carpeta = ruta.parent().and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let archivo = ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match logros::consola_ra(&carpeta, &archivo) {
+            Some(consola) => match logros::hash_juego(consola, &args[2]) {
+                Some(hash) => println!("LOGROS_HASH consola={consola} hash={hash}"),
+                None => println!("LOGROS_HASH sin_hash consola={consola}"),
+            },
+            None => println!("LOGROS_HASH consola_no_soportada"),
+        }
+        return;
+    }
+    // Opciones del nucleo headless: --opciones <nucleo> <juego> [clave=valor]
+    if args.len() >= 4 && args[1] == "--opciones" {
+        match juego::Juego::cargar(&args[2], &args[3]) {
+            Ok(j) => {
+                for _ in 0..30 { j.correr_frame(); }
+                if let Some(cambio) = args.get(4) {
+                    if let Some((clave, valor)) = cambio.split_once('=') {
+                        println!("OPCION_CAMBIO {}={} ok={}", clave, valor,
+                            juego::cambiar_opcion_nucleo(clave, valor));
+                        for _ in 0..30 { j.correr_frame(); }
+                    }
+                }
+                let lista = juego::opciones_nucleo();
+                println!("OPCIONES {} nucleo={}", lista.len(), juego::nombre_nucleo_actual());
+                for opcion in &lista {
+                    println!("OPCION {} = {} [{}] {}", opcion.clave, opcion.valor,
+                        opcion.permitidos.join("|"), opcion.descripcion);
+                }
+            }
+            Err(e) => println!("OPCIONES_ERROR {e}"),
+        }
+        return;
+    }
     // OCR headless: --ocr <imagen> (verificacion y modelos 1a vez)
     if args.len() == 3 && args[1] == "--ocr" {
         match image::open(&args[2]) {
@@ -2412,6 +2502,9 @@ fn main() {
     // Ritmo segun fps del nucleo: proximo instante de correr frame.
     let mut proximo_frame = std::time::Instant::now();
     let mut juego_actual_nombre = String::new();
+    let mut juego_actual_ruta = String::new();
+    let mut juego_actual_carpeta = String::new();
+    let mut juego_actual_archivo = String::new();
     // Consola real del juego en curso (desde Favoritos no es la tarjeta).
     let mut consola_actual_nombre = String::new();
     let mut trucos: Vec<Truco> = Vec::new();
@@ -2439,6 +2532,9 @@ fn main() {
     let mut orden_sel: usize = 2;
     let mut orden_agarrada = false;
     let mut en_descargas = false;
+    let mut en_nube = false;
+    let mut nube_sel: usize = 0;
+    let nube_estado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let mut descarga_sel: usize = 0;
     let mut descarga_marcadas = [true, false, false, false, false];
     let mut descarga_todas = true;
@@ -2487,7 +2583,13 @@ fn main() {
     let mut online = extras::Online::default();
     let mut ip_online = String::new();
     let mut extra_sel: usize = 0;
-    while ventana.is_open() && (en_juegos || en_temas || en_orden || en_descargas || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
+    let mut opcion_sel: usize = 0;
+    let mut ra_usuario = String::new();
+    let mut ra_contrasena = String::new();
+    let mut ra_campo: usize = 0; // 0 usuario, 1 contrasena
+    let mut ra_sel: usize = 0;
+    let mut ra_carga_pedida = false;
+    while ventana.is_open() && (en_juegos || en_temas || en_orden || en_descargas || en_nube || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
         let nav = mandos.actualizar();
         if !mandos.jugadores[0].botones[mando::A]
             && !mandos.jugadores[0].botones[mando::START]
@@ -2620,7 +2722,7 @@ fn main() {
             tema_previo = indice_tema_actual();
             blip_menu(880.0);
         }
-        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo
             && jugando.is_none() && !ctrl_temas && ventana.is_key_down(Key::T)
         {
             let siguiente = ventana.is_key_pressed(Key::Right, KeyRepeat::Yes)
@@ -2641,7 +2743,7 @@ fn main() {
             }
         }
         // Menu ORDEN (O): acomodar consolas del carrusel a gusto.
-        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none()
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none()
             && ventana.is_key_pressed(Key::O, KeyRepeat::No)
         {
             en_orden = true;
@@ -2691,7 +2793,7 @@ fn main() {
             }
         }
         // Menu DESCARGAS (D): elegir que bajar (portadas/datos/titulos/trucos).
-        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none()
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none()
             && ventana.is_key_pressed(Key::D, KeyRepeat::No)
         {
             en_descargas = true;
@@ -2754,6 +2856,38 @@ fn main() {
                 en_descargas = false;
             }
         }
+        // Menu NUBE (U): Google Drive con rclone, cada quien su cuenta.
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none()
+            && ventana.is_key_pressed(Key::U, KeyRepeat::No)
+        {
+            en_nube = true;
+            nube_sel = 0;
+            blip_menu(880.0);
+        }
+        if en_nube {
+            if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && nube_sel < 2 { nube_sel += 1; }
+            if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && nube_sel > 0 { nube_sel -= 1; }
+            if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
+                match nube_sel {
+                    0 => {
+                        let mensaje = nube::abrir_login()
+                            .unwrap_or_else(|e| e);
+                        if let Ok(mut e) = nube_estado.lock() { *e = mensaje; }
+                    }
+                    1 => nube::sincronizar_en_fondo(true, nube_estado.clone()),
+                    _ => nube::sincronizar_en_fondo(false, nube_estado.clone()),
+                }
+                blip_menu(990.0);
+            }
+            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.volver
+            {
+                en_nube = false;
+                // Si bajo favoritos/recientes, refrescar las tarjetas.
+                favoritos = cargar_favoritos();
+                recientes = cargar_recientes();
+            }
+        }
         if en_temas {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && tema_sel + 1 < TEMAS.len() {
                 tema_sel += 1;
@@ -2779,11 +2913,11 @@ fn main() {
                 en_temas = false;
             }
         }
-        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
             seleccion += 1;
             blip_menu(660.0);
         }
-        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
+        if !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && jugando.is_none() && !ventana.is_key_down(Key::T) && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
             seleccion -= 1;
             blip_menu(560.0);
         }
@@ -2798,7 +2932,7 @@ fn main() {
             en_temas = false;
             println!("Tema aplicado: {}", TEMAS[tema_sel].id);
         }
-        if enter_listo && !en_juegos && !en_temas && !en_orden && !en_descargas && !en_instrucciones && !en_remapeo && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
+        if enter_listo && !en_juegos && !en_temas && !en_orden && !en_descargas && !en_nube && !en_instrucciones && !en_remapeo && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
             enter_listo = false;
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
@@ -2989,6 +3123,9 @@ fn main() {
                     match cargado {
                         Some(juego_cargado) => {
                             juego_actual_nombre = j.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| j.clone());
+                            juego_actual_ruta = ruta_juego.to_string_lossy().into_owned();
+                            juego_actual_carpeta = carpeta_juego.clone();
+                            juego_actual_archivo = j.clone();
                             consola_actual_nombre = c.nombre.clone();
                             velocidad = 1;
                             trucos = cargar_trucos(&juego_actual_nombre);
@@ -3024,6 +3161,12 @@ fn main() {
                                             + std::time::Duration::from_secs(3),
                                     ));
                                 }
+                            }
+                            // Logros RA: identificar por hash y cargar
+                            // el set (solo si hay sesion guardada).
+                            if let Some(consola_ra) = logros::consola_ra(&carpeta_juego, &j) {
+                                logros::cargar_juego(consola_ra,
+                                    &ruta_juego.to_string_lossy(), &juego_cargado);
                             }
                             jugando = Some(juego_cargado);
                         }
@@ -3526,6 +3669,204 @@ fn main() {
                          if ingles { "H HOST  ENTER JOIN  DEL DISCONNECT  ESC CLOSE".into() }
                          else { "H HOSPEDAR  ENTER UNIRTE  SUPR DESCONECTAR  ESC CERRAR".into() })
                     }
+                    PanelExtra::OpcionesNucleo => {
+                        // Opciones propias del nucleo (libretro): flechas
+                        // eligen, izquierda/derecha o Enter cambian el
+                        // valor y se guarda por nucleo al instante.
+                        let opciones = juego::opciones_nucleo();
+                        if !opciones.is_empty() {
+                            opcion_sel = opcion_sel.min(opciones.len() - 1);
+                            if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
+                                opcion_sel = (opcion_sel + 1) % opciones.len();
+                            }
+                            if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
+                                opcion_sel = (opcion_sel + opciones.len() - 1) % opciones.len();
+                            }
+                            if ventana.is_key_pressed(Key::PageDown, KeyRepeat::Yes) {
+                                opcion_sel = (opcion_sel + 10).min(opciones.len() - 1);
+                            }
+                            if ventana.is_key_pressed(Key::PageUp, KeyRepeat::Yes) {
+                                opcion_sel = opcion_sel.saturating_sub(10);
+                            }
+                            let paso: i32 = if ventana.is_key_pressed(Key::Right, KeyRepeat::No)
+                                || ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.derecha {
+                                1
+                            } else if ventana.is_key_pressed(Key::Left, KeyRepeat::No) || nav.izquierda {
+                                -1
+                            } else { 0 };
+                            if paso != 0 {
+                                let opcion = &opciones[opcion_sel];
+                                let actual = opcion.permitidos.iter()
+                                    .position(|v| v == &opcion.valor).unwrap_or(0) as i32;
+                                let total = opcion.permitidos.len() as i32;
+                                let nuevo = &opcion.permitidos[((actual + paso).rem_euclid(total)) as usize];
+                                juego::cambiar_opcion_nucleo(&opcion.clave, nuevo);
+                            }
+                        }
+                        let opciones = juego::opciones_nucleo();
+                        let mut l = vec![format!("{}: {} ({} {})",
+                            if ingles { "CORE" } else { "NUCLEO" },
+                            juego::nombre_nucleo_actual().to_uppercase(),
+                            opciones.len(),
+                            if ingles { "OPTIONS" } else { "OPCIONES" })];
+                        if opciones.is_empty() {
+                            l.push(if ingles { "THIS CORE HAS NO OPTIONS".into() }
+                                   else { "ESTE NUCLEO NO TIENE OPCIONES".into() });
+                        }
+                        const VISIBLES: usize = 16;
+                        let inicio = opcion_sel.saturating_sub(VISIBLES - 1)
+                            .min(opciones.len().saturating_sub(VISIBLES));
+                        for (fila, opcion) in opciones.iter().skip(inicio).take(VISIBLES).enumerate() {
+                            let i = inicio + fila;
+                            let desc: String = opcion.descripcion.chars().take(38).collect();
+                            let valor: String = opcion.valor.chars().take(22).collect();
+                            l.push(format!("{} {:38} < {} >",
+                                if i == opcion_sel { ">" } else { " " }, desc, valor));
+                        }
+                        l.push(String::new());
+                        l.push(if ingles { "SAVED PER CORE. SOME APPLY ON REOPENING THE GAME.".into() }
+                               else { "SE GUARDA POR NUCLEO. ALGUNAS APLICAN AL REABRIR EL JUEGO.".into() });
+                        (if ingles { "CORE OPTIONS".into() } else { "OPCIONES DEL NUCLEO".into() },
+                         l,
+                         if ingles { "ARROWS CHOOSE  LEFT/RIGHT CHANGE  ESC CLOSE".into() }
+                         else { "FLECHAS ELEGIR  IZQ/DER CAMBIAR  ESC CERRAR".into() })
+                    }
+                    PanelExtra::Logros => {
+                        logros::en_pausa();
+                        let usuario = logros::usuario();
+                        let sesion = logros::sesion_guardada();
+                        // Con sesion y juego sin cargar: identificarlo.
+                        if !usuario.is_empty() && !logros::juego_cargado() && !ra_carga_pedida {
+                            ra_carga_pedida = true;
+                            if let Some(consola_ra) = logros::consola_ra(
+                                &juego_actual_carpeta, &juego_actual_archivo) {
+                                logros::cargar_juego(consola_ra,
+                                    &juego_actual_ruta, juego_actual);
+                            }
+                        }
+                        let mut l: Vec<String> = Vec::new();
+                        if usuario.is_empty() && sesion.is_none() {
+                            // Login: teclear usuario y contrasena (no se
+                            // guarda la contrasena, solo el token).
+                            let teclas: [(Key, char); 37] = [
+                                (Key::A,'a'),(Key::B,'b'),(Key::C,'c'),(Key::D,'d'),
+                                (Key::E,'e'),(Key::F,'f'),(Key::G,'g'),(Key::H,'h'),
+                                (Key::I,'i'),(Key::J,'j'),(Key::K,'k'),(Key::L,'l'),
+                                (Key::M,'m'),(Key::N,'n'),(Key::O,'o'),(Key::P,'p'),
+                                (Key::Q,'q'),(Key::R,'r'),(Key::S,'s'),(Key::T,'t'),
+                                (Key::U,'u'),(Key::V,'v'),(Key::W,'w'),(Key::X,'x'),
+                                (Key::Y,'y'),(Key::Z,'z'),(Key::Space,' '),
+                                (Key::Key0,'0'),(Key::Key1,'1'),(Key::Key2,'2'),
+                                (Key::Key3,'3'),(Key::Key4,'4'),(Key::Key5,'5'),
+                                (Key::Key6,'6'),(Key::Key7,'7'),(Key::Key8,'8'),
+                                (Key::Key9,'9'),
+                            ];
+                            let mayus = ventana.is_key_down(Key::LeftShift)
+                                || ventana.is_key_down(Key::RightShift);
+                            for (tecla, ch) in teclas {
+                                if ventana.is_key_pressed(tecla, KeyRepeat::No) {
+                                    let ch = if mayus { ch.to_ascii_uppercase() } else { ch };
+                                    if ra_campo == 0 && ra_usuario.len() < 32 {
+                                        ra_usuario.push(ch);
+                                    } else if ra_campo == 1 && ra_contrasena.len() < 64 {
+                                        ra_contrasena.push(ch);
+                                    }
+                                }
+                            }
+                            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::Yes) {
+                                if ra_campo == 0 { ra_usuario.pop(); }
+                                else { ra_contrasena.pop(); }
+                            }
+                            if ventana.is_key_pressed(Key::Tab, KeyRepeat::No)
+                                || ventana.is_key_pressed(Key::Down, KeyRepeat::No)
+                                || ventana.is_key_pressed(Key::Up, KeyRepeat::No)
+                            {
+                                ra_campo = 1 - ra_campo;
+                            }
+                            if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+                                if ra_campo == 0 {
+                                    ra_campo = 1;
+                                } else if !ra_usuario.trim().is_empty()
+                                    && !ra_contrasena.is_empty()
+                                {
+                                    logros::login_contrasena(
+                                        ra_usuario.trim(), &ra_contrasena);
+                                    ra_contrasena.clear();
+                                }
+                            }
+                            l.push(if ingles { "RETROACHIEVEMENTS: YOUR OWN ACCOUNT".into() }
+                                   else { "RETROACHIEVEMENTS: TU PROPIA CUENTA".into() });
+                            l.push(if ingles { "SOFTCORE MODE (CHEATS/REWIND EXIST HERE)".into() }
+                                   else { "MODO SOFTCORE (AQUI HAY TRUCOS Y REBOBINAR)".into() });
+                            l.push(String::new());
+                            l.push(format!("{} {}: {}_",
+                                if ra_campo == 0 { ">" } else { " " },
+                                if ingles { "USER" } else { "USUARIO" }, ra_usuario));
+                            l.push(format!("{} {}: {}_",
+                                if ra_campo == 1 { ">" } else { " " },
+                                if ingles { "PASSWORD" } else { "CONTRASENA" },
+                                "*".repeat(ra_contrasena.len())));
+                            l.push(String::new());
+                            l.push(if ingles { "PASSWORD IS NEVER SAVED, ONLY THE TOKEN".into() }
+                                   else { "LA CONTRASENA NUNCA SE GUARDA, SOLO EL TOKEN".into() });
+                            l.push(if ingles { "NO ACCOUNT? CREATE ONE AT RETROACHIEVEMENTS.ORG".into() }
+                                   else { "SIN CUENTA? CREALA EN RETROACHIEVEMENTS.ORG".into() });
+                        } else {
+                            if ventana.is_key_pressed(Key::Delete, KeyRepeat::No) {
+                                logros::cerrar_sesion();
+                                ra_usuario.clear();
+                            }
+                            let nombre = if usuario.is_empty() {
+                                sesion.as_ref().map(|(u, _)| u.clone()).unwrap_or_default()
+                            } else { usuario.clone() };
+                            l.push(format!("{}: {}",
+                                if ingles { "USER" } else { "USUARIO" },
+                                nombre.to_uppercase()));
+                            if logros::consola_ra(&juego_actual_carpeta,
+                                &juego_actual_archivo).is_none() {
+                                l.push(if ingles { "RA HAS NO ACHIEVEMENTS FOR THIS CONSOLE".into() }
+                                       else { "RA NO TIENE LOGROS PARA ESTA CONSOLA".into() });
+                            }
+                            let lista = logros::lista_logros();
+                            if !lista.is_empty() {
+                                let hechos = lista.iter().filter(|x| x.desbloqueado).count();
+                                l.push(format!("{}/{} {}",
+                                    hechos, lista.len(),
+                                    if ingles { "UNLOCKED" } else { "DESBLOQUEADOS" }));
+                                if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
+                                    ra_sel = (ra_sel + 1).min(lista.len() - 1);
+                                }
+                                if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
+                                    ra_sel = ra_sel.saturating_sub(1);
+                                }
+                                const VISIBLES: usize = 9;
+                                let inicio = ra_sel.saturating_sub(VISIBLES - 1)
+                                    .min(lista.len().saturating_sub(VISIBLES));
+                                for (fila, logro) in lista.iter().skip(inicio).take(VISIBLES).enumerate() {
+                                    let i = inicio + fila;
+                                    let titulo: String = logro.titulo.chars().take(44).collect();
+                                    l.push(format!("{} [{}] {} ({} PTS)",
+                                        if i == ra_sel { ">" } else { " " },
+                                        if logro.desbloqueado { "X" } else { " " },
+                                        titulo, logro.puntos));
+                                }
+                                if let Some(logro) = lista.get(ra_sel) {
+                                    l.push(String::new());
+                                    l.extend(envolver_texto(&logro.descripcion, 68)
+                                        .into_iter().take(3));
+                                }
+                            }
+                        }
+                        let mensaje = logros::mensaje();
+                        if !mensaje.is_empty() {
+                            l.push(String::new());
+                            l.extend(envolver_texto(&mensaje, 68).into_iter().take(2));
+                        }
+                        (if ingles { "ACHIEVEMENTS".into() } else { "LOGROS".into() },
+                         l,
+                         if ingles { "TAB FIELD  ENTER LOGIN  DEL LOGOUT  ESC CLOSE".into() }
+                         else { "TAB CAMPO  ENTER ENTRAR  SUPR SALIR DE LA CUENTA  ESC CERRAR".into() })
+                    }
                 };
                 if cerrar {
                     panel_extra = None;
@@ -3677,10 +4018,17 @@ fn main() {
                 (Key::G, PanelExtra::Accesibilidad),
                 (Key::J, PanelExtra::Retos),
                 (Key::P, PanelExtra::Online),
+                (Key::O, PanelExtra::OpcionesNucleo),
+                (Key::T, PanelExtra::Logros),
             ] {
                 if ventana.is_key_pressed(tecla, KeyRepeat::No) {
                     panel_extra = Some(panel);
                     extra_sel = 0;
+                    opcion_sel = 0;
+                    ra_carga_pedida = false;
+                    if panel == PanelExtra::Logros && logros::usuario().is_empty() {
+                        logros::login_token_guardado();
+                    }
                 }
             }
             // Reiniciar de cero con 4 (borra el retomar).
@@ -3743,6 +4091,11 @@ fn main() {
             acumulador_frames -= frames_ahora as f32;
             for _ in 0..frames_ahora {
                 juego_actual.correr_frame();
+                logros::por_frame();
+            }
+            for aviso in logros::tomar_avisos() {
+                aviso_en_juego = Some((aviso,
+                    std::time::Instant::now() + std::time::Duration::from_secs(4)));
             }
             // Rebobinar: guardar estado cada intervalo (segun tamano).
             if rebobinado.soportado
@@ -3848,6 +4201,7 @@ fn main() {
                 panel_extra = None;
                 reto_activo = None;
                 rebobinado.limpiar();
+                logros::descargar_juego();
                 jugando = None;
                 *juego::BOTONES.lock().unwrap() = [[false; 16]; 4];
                 *juego::EJES.lock().unwrap() = [[[0; 2]; 2]; 4];
@@ -4274,6 +4628,64 @@ fn main() {
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
+        if en_nube {
+            dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "CLOUD" } else { "NUBE" });
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto,
+                if ingles { "YOUR SAVES IN YOUR GOOGLE DRIVE" } else { "TUS GUARDADOS EN TU GOOGLE DRIVE" });
+            ventana_vintage(&mut buffer, 240, 132, 800, 500, if ingles { "CLOUD - GOOGLE DRIVE" } else { "NUBE - GOOGLE DRIVE" }, true);
+            let estado_nube = nube::estado();
+            let linea_estado = match estado_nube {
+                nube::EstadoNube::SinRclone => if ingles {
+                    "RCLONE MISSING: INSTALL IT (FREE) FROM RCLONE.ORG".to_string()
+                } else {
+                    "FALTA RCLONE: INSTALALO GRATIS DE RCLONE.ORG".to_string()
+                },
+                nube::EstadoNube::SinCuenta => if ingles {
+                    "NO ACCOUNT YET: SIGN IN WITH YOUR OWN GOOGLE".to_string()
+                } else {
+                    "SIN CUENTA TODAVIA: ENTRA CON TU PROPIO GOOGLE".to_string()
+                },
+                nube::EstadoNube::Listo => if ingles {
+                    "CONNECTED: REMOTE OXIDO IN YOUR DRIVE".to_string()
+                } else {
+                    "CONECTADO: REMOTO OXIDO EN TU DRIVE".to_string()
+                },
+            };
+            dibujar_texto_i(&mut buffer, 310, 168, 2, tema().acento, &linea_estado);
+            let items: [(&str, &str); 3] = if ingles {
+                [("SIGN IN WITH GOOGLE", "OPENS TERMINAL + BROWSER, YOUR ACCOUNT"),
+                 ("UPLOAD SAVES", "SAVES NOTES CHALLENGES FAVORITES OPTIONS"),
+                 ("DOWNLOAD SAVES", "BRINGS THEM FROM YOUR DRIVE, DELETES NOTHING")]
+            } else {
+                [("INICIAR SESION CON GOOGLE", "ABRE TERMINAL Y NAVEGADOR, TU CUENTA"),
+                 ("SUBIR GUARDADOS", "GUARDADOS NOTAS RETOS FAVORITOS OPCIONES"),
+                 ("BAJAR GUARDADOS", "LOS TRAE DE TU DRIVE, NO BORRA NADA")]
+            };
+            for (i, (nombre, desc)) in items.iter().enumerate() {
+                let y = 220 + i as i32 * 72;
+                if i == nube_sel {
+                    rectangulo_i(&mut buffer, 280, y - 8, 720, 62, tema().fila_seleccion);
+                }
+                dibujar_texto_i(&mut buffer, 310, y, 3, tema().texto_ventana, nombre);
+                dibujar_texto_i(&mut buffer, 310, y + 30, 2, tema().acento, desc);
+            }
+            dibujar_texto_i(&mut buffer, 310, 452, 2, tema().texto_ventana,
+                if ingles { "EACH PERSON USES THEIR OWN DRIVE. FREE." }
+                else { "CADA QUIEN USA SU PROPIO DRIVE. GRATIS." });
+            dibujar_texto_i(&mut buffer, 310, 478, 2, tema().texto_ventana,
+                if ingles { "ONLY FILES THIS APP UPLOADS ARE TOUCHED." }
+                else { "SOLO SE TOCAN LOS ARCHIVOS QUE SUBE ESTA APP." });
+            let estado = nube_estado.lock().map(|e| e.clone()).unwrap_or_default();
+            if !estado.is_empty() {
+                for (i, linea) in envolver_texto(&estado, 62).iter().take(2).enumerate() {
+                    dibujar_texto_i(&mut buffer, 310, 516 + i as i32 * 22, 2, tema().acento, linea);
+                }
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER DO IT  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER HACERLO  BORRAR VOLVER" });
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
         if en_remapeo {
             dibujar_remapeo(&mut buffer, &mandos, remapeo_sel, capturando_boton, ingles);
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER ASSIGN  ESC EXIT" } else { "ENTER ASIGNAR  ESC SALIR" });
@@ -4365,23 +4777,49 @@ fn main() {
                 rect_alpha(&mut buffer, x, y, w, h, 0x04060d, ((1.0 - cerca) * 105.0) as u32);
             }
             if activa {
-                // Borde que pulsa
+                // Borde que pulsa siguiendo la esquina redondeada de
+                // la tarjeta (antes eran tiras rectas: glow cuadrado
+                // que cortaba las esquinas curvas).
                 let pulso = 0.5 + 0.5 * (tiempo * 2.6).sin();
-                let alfa = (50.0 + 70.0 * pulso) as u32;
-                for grosor in 0..3 {
-                    rect_alpha(&mut buffer, x - grosor, y - grosor, w + grosor * 2, 2, tema().acento, alfa / (grosor as u32 + 1));
-                    rect_alpha(&mut buffer, x - grosor, y + h + grosor - 2, w + grosor * 2, 2, tema().acento, alfa / (grosor as u32 + 1));
-                    rect_alpha(&mut buffer, x - grosor, y - grosor, 2, h + grosor * 2, tema().acento, alfa / (grosor as u32 + 1));
-                    rect_alpha(&mut buffer, x + w + grosor - 2, y - grosor, 2, h + grosor * 2, tema().acento, alfa / (grosor as u32 + 1));
+                let alfa = 50.0 + 70.0 * pulso;
+                let radio = if ultra { 22 } else { 6 };
+                for grosor in 0..4 {
+                    let a = (alfa / (grosor as f32 + 1.0)).round() as u32;
+                    // Anillo: cobertura de la tarjeta crecida menos la
+                    // de la tarjeta, pixel a pixel con antialias.
+                    for yy in y - grosor - 1..y + h + grosor + 1 {
+                        for xx in x - grosor - 1..x + w + grosor + 1 {
+                            // Interior seguro: ahi el anillo es cero.
+                            if xx >= x + 4 && xx < x + w - 4
+                                && yy >= y + 4 && yy < y + h - 4 { continue; }
+                            let fuera = cobertura_redondeado(
+                                xx, yy, x - grosor, y - grosor,
+                                w + grosor * 2, h + grosor * 2, radio + grosor);
+                            let dentro = cobertura_redondeado(
+                                xx, yy, x - grosor + 2, y - grosor + 2,
+                                w + grosor * 2 - 4, h + grosor * 2 - 4,
+                                (radio + grosor - 2).max(1));
+                            let anillo = (fuera - dentro).clamp(0.0, 1.0);
+                            if anillo > 0.0 {
+                                pixel_alpha(&mut buffer, xx, yy, tema().acento,
+                                    (a as f32 * anillo).round() as u32);
+                            }
+                        }
+                    }
                 }
-                // Brillo diagonal que recorre la tarjeta cada ~3 s
+                // Brillo diagonal que recorre la tarjeta cada ~3 s,
+                // recortado a la curva para no salirse por las esquinas.
                 let avance = (tiempo % 3.2) / 3.2;
                 let centro = x as f32 - 80.0 + avance * (w as f32 + 160.0);
                 for columna in x + 3..x + w - 3 {
                     let d = (columna as f32 - centro).abs();
                     if d < 46.0 {
                         let a = ((1.0 - d / 46.0) * 42.0) as u32;
-                        rect_alpha(&mut buffer, columna, y + 32, 1, h - 36, 0xffffff, a);
+                        for fila in y + 32..y + h - 4 {
+                            if dentro_redondeado(columna, fila, x, y, w, h, radio) {
+                                pixel_alpha(&mut buffer, columna, fila, 0xffffff, a);
+                            }
+                        }
                     }
                 }
                 // PRESS START parpadea suave
@@ -4390,7 +4828,7 @@ fn main() {
             }
         }
 
-        dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  O ORDER  D DOWNLOADS  I HELP" } else { "ENTER JUGAR  CTRL+T TEMAS  O ORDEN  D DESCARGAS  I AYUDA" });
+        dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  O ORDER  D DOWNLOADS  U CLOUD  I HELP" } else { "ENTER JUGAR  CTRL+T TEMAS  O ORDEN  D DESCARGAS  U NUBE  I AYUDA" });
         if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }

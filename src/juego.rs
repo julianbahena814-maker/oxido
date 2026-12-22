@@ -31,10 +31,155 @@ static FORMATO_PIXEL: Mutex<Option<u32>> = Mutex::new(None);
 // Ultimo frame recibido: (ancho, alto, pitch, formato usado), para diagnostico.
 pub static ULTIMO_VIDEO: Mutex<(usize, usize, usize, u32)> = Mutex::new((0, 0, 0, 0));
 
-// Opciones del nucleo: clave -> (valor por defecto, valores permitidos).
-// Se llenan con SET_VARIABLES / SET_CORE_OPTIONS(_V2) y se responden en
-// GET_VARIABLE; sin esto cada nucleo inventaba sus defaults o leia basura.
-static OPCIONES: Mutex<Option<HashMap<String, (String, Vec<String>)>>> = Mutex::new(None);
+// Opciones del nucleo: se llenan con SET_VARIABLES /
+// SET_CORE_OPTIONS(_V2) y se responden en GET_VARIABLE; sin esto cada
+// nucleo inventaba sus defaults o leia basura. El menu OPCIONES (O en
+// juego) las muestra y la eleccion del usuario se guarda por nucleo en
+// opciones_nucleo.txt (nucleo<TAB>clave<TAB>valor), como RetroArch.
+#[derive(Clone)]
+struct DefOpcion {
+    descripcion: String,
+    defecto: String,
+    permitidos: Vec<String>,
+}
+static OPCIONES: Mutex<Option<HashMap<String, DefOpcion>>> = Mutex::new(None);
+// Elecciones guardadas del nucleo cargado: clave -> valor.
+static ELEGIDAS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+// GET_VARIABLE_UPDATE: true una vez tras cambiar una opcion en el menu,
+// para que el nucleo la reaplique sin reiniciar si sabe hacerlo.
+static OPCIONES_CAMBIARON: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub struct OpcionNucleo {
+    pub clave: String,
+    pub descripcion: String,
+    pub valor: String,
+    pub permitidos: Vec<String>,
+}
+
+fn ruta_opciones() -> std::path::PathBuf {
+    crate::rutas::en_datos("opciones_nucleo.txt")
+}
+
+fn cargar_elegidas(nucleo: &str) {
+    let mut mapa = HashMap::new();
+    if let Ok(texto) = std::fs::read_to_string(ruta_opciones()) {
+        for linea in texto.lines() {
+            let mut partes = linea.split('\t');
+            if let (Some(n), Some(clave), Some(valor)) =
+                (partes.next(), partes.next(), partes.next())
+            {
+                if n == nucleo {
+                    mapa.insert(clave.to_string(), valor.to_string());
+                }
+            }
+        }
+    }
+    *ELEGIDAS.lock().unwrap() = Some(mapa);
+}
+
+fn guardar_elegidas() {
+    let nucleo = NOMBRE_NUCLEO.lock().unwrap().clone();
+    let elegidas = ELEGIDAS.lock().unwrap().clone().unwrap_or_default();
+    // Conservar las elecciones de los demas nucleos.
+    let mut lineas: Vec<String> = Vec::new();
+    if let Ok(texto) = std::fs::read_to_string(ruta_opciones()) {
+        for linea in texto.lines() {
+            if linea.split('\t').next() != Some(nucleo.as_str()) && !linea.trim().is_empty() {
+                lineas.push(linea.to_string());
+            }
+        }
+    }
+    let mut claves: Vec<&String> = elegidas.keys().collect();
+    claves.sort();
+    for clave in claves {
+        lineas.push(format!("{nucleo}\t{clave}\t{}", elegidas[clave]));
+    }
+    let ruta = ruta_opciones();
+    let temporal = ruta.with_extension("txt.tmp");
+    if std::fs::write(&temporal, lineas.join("\n") + "\n").is_ok() {
+        let _ = std::fs::rename(&temporal, &ruta);
+    }
+}
+
+// Valor efectivo: eleccion del usuario si es valida; si no, el ajuste
+// de software de la casa; si no, el defecto del nucleo.
+fn valor_efectivo(clave: &str, def: &DefOpcion) -> String {
+    if let Some(valor) = ELEGIDAS.lock().unwrap().as_ref().and_then(|m| m.get(clave)) {
+        if def.permitidos.iter().any(|v| v == valor) {
+            return valor.clone();
+        }
+    }
+    ajuste_software(clave, &def.permitidos).unwrap_or_else(|| def.defecto.clone())
+}
+
+pub fn opciones_nucleo() -> Vec<OpcionNucleo> {
+    let opciones = OPCIONES.lock().unwrap();
+    let mut lista: Vec<OpcionNucleo> = opciones
+        .as_ref()
+        .map(|mapa| {
+            mapa.iter()
+                .filter(|(_, def)| def.permitidos.len() > 1)
+                .map(|(clave, def)| OpcionNucleo {
+                    clave: clave.clone(),
+                    descripcion: if def.descripcion.is_empty() {
+                        clave.clone()
+                    } else {
+                        def.descripcion.clone()
+                    },
+                    valor: valor_efectivo(clave, def),
+                    permitidos: def.permitidos.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    lista.sort_by(|a, b| {
+        a.descripcion.to_lowercase().cmp(&b.descripcion.to_lowercase())
+            .then_with(|| a.clave.cmp(&b.clave))
+    });
+    lista
+}
+
+pub fn cambiar_opcion_nucleo(clave: &str, valor: &str) -> bool {
+    let valido = OPCIONES.lock().unwrap().as_ref()
+        .and_then(|m| m.get(clave))
+        .map(|def| def.permitidos.iter().any(|v| v == valor))
+        .unwrap_or(false);
+    if !valido {
+        return false;
+    }
+    ELEGIDAS.lock().unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(clave.to_string(), valor.to_string());
+    guardar_elegidas();
+    OPCIONES_CAMBIARON.store(true, std::sync::atomic::Ordering::SeqCst);
+    println!("Opcion del nucleo: {clave} = {valor}");
+    true
+}
+
+pub fn nombre_nucleo_actual() -> String {
+    NOMBRE_NUCLEO.lock().unwrap().clone()
+}
+
+// Mapa de memoria que declara el nucleo (SET_MEMORY_MAPS): lo usa
+// RetroAchievements (rc_libretro) para leer la RAM del juego.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DescriptorMemoria {
+    pub flags: u64,
+    pub ptr: *mut c_void,
+    pub offset: usize,
+    pub start: usize,
+    pub select: usize,
+    pub disconnect: usize,
+    pub len: usize,
+    pub addrspace: *const c_char,
+}
+unsafe impl Send for DescriptorMemoria {}
+static MAPA_MEMORIA: Mutex<Vec<DescriptorMemoria>> = Mutex::new(Vec::new());
+pub fn mapa_memoria() -> Vec<DescriptorMemoria> {
+    MAPA_MEMORIA.lock().unwrap().clone()
+}
 // CStrings ya entregados al nucleo: deben vivir mientras el los use.
 static VALORES: Mutex<Option<HashMap<String, CString>>> = Mutex::new(None);
 // Ruta del nucleo cargado (GET_LIBRETRO_PATH) y su nombre de archivo,
@@ -236,17 +381,31 @@ unsafe fn leer_cstr(p: *const c_char) -> String {
     }
 }
 
-fn registrar_opcion(clave: String, defecto: String, permitidos: Vec<String>) {
-    if clave.is_empty() {
+fn registrar_opcion(clave: String, descripcion: String, defecto: String, permitidos: Vec<String>) {
+    if clave.is_empty() || permitidos.is_empty() {
         return;
     }
     if log_activo() {
         eprintln!("[opcion] {clave} = {defecto} ({})", permitidos.join("|"));
     }
     let mut opciones = OPCIONES.lock().unwrap();
-    opciones
-        .get_or_insert_with(HashMap::new)
-        .insert(clave, (defecto, permitidos));
+    let mapa = opciones.get_or_insert_with(HashMap::new);
+    // SET_VARIABLES y SET_CORE_OPTIONS pueden declarar lo mismo: la
+    // descripcion buena (no vacia) gana.
+    match mapa.get_mut(&clave) {
+        Some(def) => {
+            if def.descripcion.is_empty() && !descripcion.is_empty() {
+                def.descripcion = descripcion;
+            }
+            if def.permitidos.len() <= 1 && permitidos.len() > 1 {
+                def.defecto = defecto;
+                def.permitidos = permitidos;
+            }
+        }
+        None => {
+            mapa.insert(clave, DefOpcion { descripcion, defecto, permitidos });
+        }
+    }
 }
 
 // Este frontend no crea contexto de hardware (OpenGL/Vulkan): a los
@@ -358,7 +517,7 @@ unsafe fn registrar_definiciones(mut def: *const RetroCoreOptionDefinition) {
         } else {
             leer_cstr((*def).default_value)
         };
-        registrar_opcion(leer_cstr((*def).key), defecto, permitidos);
+        registrar_opcion(leer_cstr((*def).key), leer_cstr((*def).desc), defecto, permitidos);
         def = def.add(1);
     }
 }
@@ -371,7 +530,7 @@ unsafe fn registrar_definiciones_v2(mut def: *const RetroCoreOptionV2Definition)
         } else {
             leer_cstr((*def).default_value)
         };
-        registrar_opcion(leer_cstr((*def).key), defecto, permitidos);
+        registrar_opcion(leer_cstr((*def).key), leer_cstr((*def).desc), defecto, permitidos);
         def = def.add(1);
     }
 }
@@ -464,8 +623,8 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
             let clave = leer_cstr(variable.key);
             let opciones = OPCIONES.lock().unwrap();
             match opciones.as_ref().and_then(|o| o.get(&clave)) {
-                Some((defecto, permitidos)) => {
-                    let valor = ajuste_software(&clave, permitidos).unwrap_or_else(|| defecto.clone());
+                Some(def) => {
+                    let valor = valor_efectivo(&clave, def);
                     drop(opciones);
                     let mut valores = VALORES.lock().unwrap();
                     let mapa = valores.get_or_insert_with(HashMap::new);
@@ -489,19 +648,22 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
                 let mut variable = data as *const RetroVariable;
                 while !(*variable).key.is_null() {
                     let texto = leer_cstr((*variable).value);
+                    let descripcion = texto.split_once(';').map(|(d, _)| d.trim().to_string())
+                        .unwrap_or_default();
                     let lista = texto.split_once(';').map(|(_, l)| l.trim()).unwrap_or("");
                     let permitidos: Vec<String> =
                         lista.split('|').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect();
                     let defecto = permitidos.first().cloned().unwrap_or_default();
-                    registrar_opcion(leer_cstr((*variable).key), defecto, permitidos);
+                    registrar_opcion(leer_cstr((*variable).key), descripcion, defecto, permitidos);
                     variable = variable.add(1);
                 }
             }
             true
         }
-        17 => { // GET_VARIABLE_UPDATE: sin cambios
+        17 => { // GET_VARIABLE_UPDATE: true una vez tras el menu O
             if !data.is_null() {
-                *(data as *mut bool) = false;
+                *(data as *mut bool) = OPCIONES_CAMBIARON
+                    .swap(false, std::sync::atomic::Ordering::SeqCst);
             }
             true
         }
@@ -569,7 +731,23 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
             }
             true
         }
-        x if x == 36 | EXP => true, // SET_MEMORY_MAPS
+        x if x == 36 | EXP => { // SET_MEMORY_MAPS: guardar para logros
+            if !data.is_null() {
+                #[repr(C)]
+                struct MapaMemoria {
+                    descriptors: *const DescriptorMemoria,
+                    num_descriptors: c_uint,
+                }
+                let mapa = &*(data as *const MapaMemoria);
+                if !mapa.descriptors.is_null() && mapa.num_descriptors > 0 {
+                    let lista = std::slice::from_raw_parts(
+                        mapa.descriptors, mapa.num_descriptors as usize).to_vec();
+                    println!("Mapa de memoria del nucleo: {} regiones", lista.len());
+                    *MAPA_MEMORIA.lock().unwrap() = lista;
+                }
+            }
+            true
+        }
         38 => {                     // GET_USERNAME
             if !data.is_null() {
                 *(data as *mut *const c_char) = b"jugador\0".as_ptr() as *const c_char;
@@ -726,10 +904,11 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
                 let clave = leer_cstr(variable.key);
                 let valor = leer_cstr(variable.value);
                 if !clave.is_empty() {
-                    let mut opciones = OPCIONES.lock().unwrap();
-                    opciones
+                    // El nucleo fija un valor: cuenta como eleccion,
+                    // sin borrar la definicion (descripcion/valores).
+                    ELEGIDAS.lock().unwrap()
                         .get_or_insert_with(HashMap::new)
-                        .insert(clave, (valor.clone(), vec![valor]));
+                        .insert(clave, valor);
                 }
             }
             true
@@ -1567,6 +1746,8 @@ impl Juego {
         *FORMATO_PIXEL.lock().unwrap() = None;
         *OPCIONES.lock().unwrap() = None;
         *VALORES.lock().unwrap() = None;
+        MAPA_MEMORIA.lock().unwrap().clear();
+        OPCIONES_CAMBIARON.store(false, std::sync::atomic::Ordering::SeqCst);
         *OVERRIDES.lock().unwrap() = None;
         *NOMBRE_NUCLEO.lock().unwrap() = ruta_nucleo_abs
             .file_name()
@@ -1574,6 +1755,7 @@ impl Juego {
             .unwrap_or_default();
         *RUTA_NUCLEO.lock().unwrap() =
             CString::new(ruta_nucleo_abs.to_string_lossy().as_bytes()).ok();
+        cargar_elegidas(&NOMBRE_NUCLEO.lock().unwrap().clone());
 
         let dependencias = precargar_dependencias(&ruta_nucleo_abs);
         unsafe {
@@ -1812,6 +1994,19 @@ impl Juego {
                 snapshot_srm,
                 snapshot_rtc,
             })
+        }
+    }
+
+    // Puntero crudo a una memoria del nucleo (0 SRAM, 1 RTC,
+    // 2 RAM del sistema, 3 VRAM): lo usa RetroAchievements.
+    pub fn memoria_cruda(&self, id: u32) -> (*mut u8, usize) {
+        match (self.get_memory_data, self.get_memory_size) {
+            (Some(datos), Some(tamano)) => unsafe {
+                let ptr = datos(id);
+                let tam = tamano(id);
+                if ptr.is_null() { (std::ptr::null_mut(), 0) } else { (ptr as *mut u8, tam) }
+            },
+            _ => (std::ptr::null_mut(), 0),
         }
     }
 

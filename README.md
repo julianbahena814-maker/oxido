@@ -99,3 +99,26 @@ externos conservan la licencia de cada proyecto.
 
 - Temas **GPU ORIGINAL** (el primer GPU, planeta 2D) y **GPU SHADERS**: compute shader WGSL con wgpu (Vulkan/DX12/Metal), nebulosa procedural, planeta 3D por raymarching con reflexion, particulas y postproceso; sin GPU usa fondo procedural de CPU.
 - **Trucos (C en juego)**: menu para activar/desactivar cada truco uno por uno; la eleccion se guarda por juego y se reaplica sola al abrirlo.
+
+## Opciones por núcleo, nube y logros
+
+- **Opciones del núcleo** (`O` dentro del juego): las opciones propias
+  de cada núcleo libretro (resolución interna, región, paleta, etc.)
+  con flechas + izquierda/derecha. Se guardan por núcleo en
+  `opciones_nucleo.txt`; algunas aplican al reabrir el juego.
+- **Nube Google Drive** (`U` en el carrusel): con
+  [rclone](https://rclone.org) (gratis), cada quien inicia sesión con
+  su propia cuenta de Google (OAuth en el navegador; Óxido nunca ve la
+  contraseña). Subir/bajar es explícito y nunca borra nada: guardados,
+  notas, retos, favoritos, recientes y opciones de núcleo, en la
+  carpeta `Oxido` de tu Drive. El remoto `oxido` se crea con scope
+  `drive.file`, así que solo puede tocar los archivos que la propia
+  app sube.
+- **Logros RetroAchievements** (`T` dentro del juego): con
+  [rcheevos](https://github.com/RetroAchievements/rcheevos) 12.5
+  (externo, MIT; ver `externo/rcheevos/LICENSE`). Cada quien entra con
+  su cuenta de RetroAchievements; la contraseña nunca se guarda, solo
+  el token en `logros.txt`. El juego se identifica por su hash y los
+  logros se evalúan leyendo la memoria del núcleo. Modo **softcore**
+  siempre, porque Óxido tiene trucos, rebobinar y estados. RA no
+  tiene logros para PS Vita ni Neo Geo AES.
