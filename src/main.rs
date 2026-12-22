@@ -54,7 +54,7 @@ const FONDO: u32 = 0xf2e3c6;
 // Cada tema recolorea fondo, rejilla, ventanas, acentos y texto del
 // carrusel y el selector. El arte de consolas y las portadas no se tocan.
 #[derive(Clone, Copy, PartialEq)]
-enum Estilo { Normal, Xp, Cristal, Dark }
+enum Estilo { Normal, Xp, Cristal, Dark, Ultra }
 
 struct Tema {
     estilo: Estilo,
@@ -79,7 +79,7 @@ struct Tema {
     fila_seleccion: u32,
 }
 
-const TEMAS: [Tema; 8] = [
+const TEMAS: [Tema; 9] = [
     Tema { // Vintage pastel cafes/amarillos/rojos (el de siempre)
         estilo: Estilo::Normal, id: "vintage", nombre_es: "VINTAGE PASTEL", nombre_en: "VINTAGE PASTEL",
         fondo: 0xf2e3c6, rejilla: 0xe6d3ae, texto: 0x333a44, acento: 0xc0392b,
@@ -144,6 +144,14 @@ const TEMAS: [Tema; 8] = [
         titulo: 0xffffff, boton_x: 0x111111, texto_boton_x: 0xffffff,
         texto_ventana: 0xffffff, barra_tareas: 0x000000, fila_seleccion: 0x454545,
     },
+    Tema { // Ultra Oxido: cristal oscuro, cobre brillante, app premium
+        estilo: Estilo::Ultra, id: "ultra", nombre_es: "ULTRA OXIDO", nombre_en: "ULTRA OXIDO",
+        fondo: 0x070b16, rejilla: 0x16233d, texto: 0xffffff, acento: 0xff7a1a,
+        borde: 0xff9a3d, borde_inactivo: 0x33415e, cuerpo: 0x121c30,
+        cuerpo_inactivo: 0x0c1424, barra: 0xff7a1a, barra_inactiva: 0x263650,
+        titulo: 0xffffff, boton_x: 0xff5f57, texto_boton_x: 0xffffff,
+        texto_ventana: 0xf2f5ff, barra_tareas: 0x0a101f, fila_seleccion: 0x263650,
+    },
 ];
 
 static TEMA_ACTUAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -159,6 +167,7 @@ fn poner_tema(indice: usize) {
 fn acento_ventana() -> u32 {
     match tema().estilo {
         Estilo::Dark => 0xe8e8e8,
+        Estilo::Ultra => 0xff9a3d,
         _ => tema().acento,
     }
 }
@@ -413,22 +422,22 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 12] = if ingles {
+    let app: [(&str, &str); 13] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS ON/OFF", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
          ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
-         ("FAVORITE ON/OFF", "CTRL+F / Y")]
+         ("FAVORITE ON/OFF", "CTRL+F / Y"), ("THEMES", "T")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
          ("TRUCOS SI/NO", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
          ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
          ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
-         ("FAVORITO SI/NO", "CTRL+F / Y")]
+         ("FAVORITO SI/NO", "CTRL+F / Y"), ("TEMAS", "T")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 228 + i as i32 * 31;
+        let y = 228 + i as i32 * 28;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -548,6 +557,15 @@ fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &
             linea_cromo(buffer, x + w - 28, y + 26, x + w - 8, y + 26, 1);
             dibujar_texto_i(buffer, x + w - 22, y + 9, 2, 0xffffff, "X");
         }
+        Estilo::Ultra => {
+            panel_ultra(buffer, x, y, w, h, activa);
+            let escala = if titulo.len() as i32 * 12 > w - 56 { 1 } else { 2 };
+            texto_centrado(buffer, x + w / 2, y + if escala == 1 { 13 } else { 10 }, escala, t.titulo, titulo);
+            if w > 500 {
+                circulo(buffer, x + w - 22, y + 17, 9, t.boton_x, 235);
+                dibujar_texto_i(buffer, x + w - 27, y + 11, 2, 0xffffff, "X");
+            }
+        }
         Estilo::Normal => {
             rectangulo_i(buffer, x, y, w, h, borde);
             rectangulo_i(buffer, x + 3, y + 3, w - 6, h - 6, cuerpo);
@@ -624,6 +642,70 @@ fn elipse(buffer: &mut [u32], cx: i32, cy: i32, rx: i32, ry: i32, color: u32, al
             let dy = (y - cy) as f32 / ry.max(1) as f32;
             if dx * dx + dy * dy <= 1.0 { pixel_alpha(buffer, x, y, color, alfa); }
         }
+    }
+}
+
+// ---- Ultra Oxido: cristal oscuro premium ----
+fn dentro_redondeado(x: i32, y: i32, x0: i32, y0: i32, w: i32, h: i32, r: i32) -> bool {
+    if x < x0 || y < y0 || x >= x0 + w || y >= y0 + h { return false; }
+    let cx = if x < x0 + r { x0 + r } else if x >= x0 + w - r { x0 + w - r - 1 } else { x };
+    let cy = if y < y0 + r { y0 + r } else if y >= y0 + h - r { y0 + h - r - 1 } else { y };
+    (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r
+}
+fn rect_redondeado(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i32, color: u32, alfa: u32) {
+    for yy in y..y + h { for xx in x..x + w {
+        if dentro_redondeado(xx, yy, x, y, w, h, r) {
+            if alfa >= 255 { pixel(buffer, xx, yy, color); } else { pixel_alpha(buffer, xx, yy, color, alfa); }
+        }
+    }}
+}
+fn degradado_redondeado(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, r: i32, arriba: u32, abajo: u32) {
+    for dy in 0..h {
+        let c = mezclar_color(arriba, abajo, dy as f32 / h.max(1) as f32);
+        for xx in x..x + w {
+            if dentro_redondeado(xx, y + dy, x, y, w, h, r) { pixel(buffer, xx, y + dy, c); }
+        }
+    }
+}
+fn panel_ultra(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, activa: bool) {
+    rect_redondeado(buffer, x + 5, y + 10, w, h, 22, 0x000000, if activa { 120 } else { 80 });
+    if activa {
+        for g in 1..=3 {
+            rect_redondeado(buffer, x - g, y - g, w + g * 2, h + g * 2, 24, 0xff7a1a, 34 / g as u32);
+        }
+    }
+    rect_redondeado(buffer, x, y, w, h, 22, if activa { 0xff9a3d } else { 0x33415e }, 255);
+    degradado_redondeado(buffer, x + 2, y + 2, w - 4, h - 4, 20,
+        if activa { 0x1d2c4a } else { 0x111b2e },
+        if activa { 0x0a1120 } else { 0x080e1a });
+    // Brillo de cristal diagonal en la mitad superior
+    for columna in x + 8..x + w - 8 {
+        let avance = (columna - x) as f32 / w.max(1) as f32;
+        let alto = ((1.0 - avance) * (h as f32 * 0.34)) as i32;
+        if alto > 4 { rect_alpha(buffer, columna, y + 4, 1, alto, 0xffffff, 20); }
+    }
+    // Linea de acento cobre -> rosa en el borde superior
+    for dx in 18..w - 18 {
+        let c = mezclar_color(0xff7a1a, 0xff3d7e, dx as f32 / w.max(1) as f32);
+        rectangulo_i(buffer, x + dx, y + 2, 1, 3, c);
+    }
+}
+fn texto_centrado(buffer: &mut [u32], cx: i32, y: i32, escala: usize, color: u32, texto: &str) {
+    let ancho = texto.chars().count() as i32 * 6 * escala as i32;
+    dibujar_texto_i(buffer, cx - ancho / 2, y, escala, color, texto);
+}
+fn linea_alpha(buffer: &mut [u32], x0: i32, y0: i32, x1: i32, y1: i32, color: u32, alfa: u32) {
+    let pasos = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+    for i in 0..=pasos {
+        pixel_alpha(buffer, x0 + (x1 - x0) * i / pasos, y0 + (y1 - y0) * i / pasos, color, alfa);
+    }
+}
+fn flecha_ultra(buffer: &mut [u32], cx: i32, cy: i32, direccion: i32) {
+    circulo(buffer, cx, cy, 25, 0x121c30, 210);
+    circulo(buffer, cx, cy, 25, 0xff9a3d, 55);
+    for d in -10i32..=10 {
+        let x = cx + direccion * (10 - d.abs() / 2);
+        linea_alpha(buffer, x, cy + d, x + direccion * 3, cy + d, 0xffffff, 230);
     }
 }
 
@@ -835,6 +917,44 @@ fn dibujar_fondo(buffer: &mut [u32], tiempo: f32) {
                 cruz_cromo(buffer, *cx, *cy, (r + pulso).max(9));
             }
         }
+        Estilo::Ultra => {
+            degradado_v(buffer, 0, 0, ANCHO as i32, ALTO as i32, 0x101c38, 0x04060d);
+            let pulso = 0.5 + 0.5 * (tiempo * 1.3).sin();
+            for (cx, cy, rx, ry, c, a) in [
+                (640, 90, 520, 210, 0xff7a1a, 7),
+                (130, 640, 360, 190, 0x2563eb, 9),
+                (1170, 620, 380, 200, 0xb967ff, 8),
+                (640, 720, 560, 150, 0xff3d7e, 6),
+            ] {
+                // Capas concentricas: borde suave, sin ovalo solido
+                for capa in 0..7 {
+                    let f = 1.0 - capa as f32 / 8.0;
+                    elipse(buffer, cx, cy, (rx as f32 * f) as i32, (ry as f32 * f) as i32, c,
+                        (a as f32 * (0.7 + pulso * 0.5)) as u32);
+                }
+            }
+            // Estrellas que derivan lento
+            for i in 0..90i32 {
+                let sx = (i * 173 + 41 + (tiempo * (4.0 + (i % 5) as f32)) as i32).rem_euclid(ANCHO as i32);
+                let sy = (i * 97 + 23).rem_euclid(500);
+                let brillo = 90 + ((tiempo * 2.0 + i as f32).sin() * 55.0) as i32;
+                pixel_alpha(buffer, sx, sy, 0xffffff, brillo.clamp(25, 180) as u32);
+                if i % 9 == 0 { pixel_alpha(buffer, sx + 1, sy, 0xffd9b0, 110); }
+            }
+            // Piso en perspectiva
+            for fila in 0..9 {
+                let y = 565 + fila * fila * 2 + fila * 4;
+                if y < ALTO as i32 { linea_alpha(buffer, 0, y, ANCHO as i32, y, 0x3d5a8a, 70); }
+            }
+            for k in -8..=8 {
+                linea_alpha(buffer, 640 + k * 42, 565, 640 + k * 190, ALTO as i32, 0x3d5a8a, 55);
+            }
+            // Vineta suave en bordes
+            for x in 0..90 {
+                rect_alpha(buffer, x, 0, 1, ALTO as i32, 0x000000, (90 - x) as u32 / 2);
+                rect_alpha(buffer, ANCHO as i32 - 1 - x, 0, 1, ALTO as i32, 0x000000, (90 - x) as u32 / 2);
+            }
+        }
     }
 }
 
@@ -856,6 +976,14 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
             rectangulo_i(buffer, 0, y0, ANCHO as i32, 48, 0x000000);
             linea_cromo(buffer, 0, y0, ANCHO as i32, y0, 1);
         }
+        Estilo::Ultra => {
+            rect_alpha(buffer, 0, y0, ANCHO as i32, 48, 0x0a101f, 225);
+            for dx in 0..ANCHO as i32 {
+                let c = mezclar_color(0xff7a1a, 0xff3d7e, dx as f32 / ANCHO as f32);
+                pixel_alpha(buffer, dx, y0, c, 210);
+                pixel_alpha(buffer, dx, y0 + 1, c, 90);
+            }
+        }
         Estilo::Normal => {
             rectangulo(buffer, 0, ALTO - 48, ANCHO, 48, t.barra_tareas);
             rectangulo(buffer, 0, ALTO - 48, ANCHO, 3, t.borde);
@@ -866,9 +994,12 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
         Estilo::Xp => (0x3d8a1e, 0xffffff),
         Estilo::Dark => (0xffffff, 0x000000),
         Estilo::Cristal => (0xffffff, 0x1c2a3a),
+        Estilo::Ultra => (0xff7a1a, 0xffffff),
         Estilo::Normal => (t.barra, t.titulo),
     };
-    if matches!(t.estilo, Estilo::Xp) {
+    if matches!(t.estilo, Estilo::Ultra) {
+        degradado_v(buffer, 14, y0 + 7, 118, 34, 0xffa03d, 0xe85d04);
+    } else if matches!(t.estilo, Estilo::Xp) {
         degradado_v(buffer, 14, y0 + 7, 118, 34, 0x7ac74f, 0x3d8a1e);
     } else {
         rectangulo_i(buffer, 14, y0 + 7, 118, 34, start_bg);
@@ -879,7 +1010,7 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
     }
     dibujar_texto_i(buffer, 36, y0 + 16, 2, start_fg, "START");
     // Cada accion en su cajita separada: [TECLA] Etiqueta.
-    let claves = ["T", "I", "0", "ENTER", "ESC", "TAB", "BORRAR", "BACKSPACE", "FLECHAS", "ARROWS"];
+    let claves = ["T", "I", "0", "ENTER", "ESC", "TAB", "BORRAR", "BACKSPACE", "FLECHAS", "ARROWS", "CTRL+F", "CTRL+T"];
     let mut x = 148;
     for segmento in texto.split("  ").map(|s| s.trim()).filter(|s| !s.is_empty()) {
         let (clave, etiqueta) = match segmento.split_once(' ') {
@@ -895,12 +1026,14 @@ fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
             Estilo::Dark => (0x000000, 0xffffff, 0xffffff, 0x000000),
             Estilo::Cristal => (0xffffff, 0x1c2a3a, 0x1c2a3a, 0xffffff),
             Estilo::Xp => (0x1c4fb8, 0xffffff, 0xffffff, 0x1c4fb8),
+            Estilo::Ultra => (0x121c30, 0xffffff, 0xff7a1a, 0xffffff),
             Estilo::Normal => (t.cuerpo, t.texto, t.barra, t.titulo),
         };
         rectangulo_i(buffer, x, y0 + 7, ancho, 34, caja_bg);
         // Borde de la cajita
         let borde_caja = match t.estilo {
             Estilo::Dark => 0xe8e8e8,
+            Estilo::Ultra => 0x33415e,
             Estilo::Cristal => 0xffffff,
             _ => t.borde,
         };
@@ -1828,6 +1961,10 @@ fn main() {
     // (clave, imagen): None dentro = ese juego no tiene portada,
     // para no reintentar buscarla en cada frame.
     let mut portada_cache: Option<(String, Option<Imagen>)> = None;
+    // Carrusel Ultra de juegos: desplazamiento suave y portadas vecinas
+    // decodificadas una sola vez (la cache de rutas no guarda la imagen).
+    let mut desplazamiento_juego: f32 = 0.0;
+    let mut portadas_carrusel: HashMap<String, Option<Imagen>> = HashMap::new();
     let mut cache_selector = CacheSelector::default();
     let mut modo_orden: u8 = 0; // 0 alfabetico, 1 al azar, 2 famosos
     let mut ingles = false;
@@ -1997,6 +2134,15 @@ fn main() {
             }
             t_con_flecha = false;
         }
+        if en_juegos && !en_temas && jugando.is_none()
+            && (ventana.is_key_down(Key::LeftCtrl) || ventana.is_key_down(Key::RightCtrl))
+            && ventana.is_key_pressed(Key::T, KeyRepeat::No)
+        {
+            en_temas = true;
+            tema_sel = indice_tema_actual();
+            tema_previo = indice_tema_actual();
+            blip_menu(880.0);
+        }
         if en_temas {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && tema_sel + 1 < TEMAS.len() {
                 tema_sel += 1;
@@ -2056,7 +2202,7 @@ fn main() {
                 println!("Abriendo juegos de {}: {}", c.nombre, juegos.len());
             }
         }
-        if en_juegos && jugando.is_none() {
+        if en_juegos && !en_temas && jugando.is_none() {
             if (ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo) && juego_sel + 1 < juegos.len() {
                 juego_sel += 1;
                 blip_menu(620.0);
@@ -2064,6 +2210,16 @@ fn main() {
             if (ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba) && juego_sel > 0 {
                 juego_sel -= 1;
                 blip_menu(540.0);
+            }
+            if matches!(tema().estilo, Estilo::Ultra) {
+                if (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && juego_sel + 1 < juegos.len() {
+                    juego_sel += 1;
+                    blip_menu(620.0);
+                }
+                if (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && juego_sel > 0 {
+                    juego_sel -= 1;
+                    blip_menu(540.0);
+                }
             }
             // Marcar/desmarcar favorito: Ctrl+F o Y del mando. En la
             // propia seccion Favoritos la lista se refresca al momento.
@@ -2196,6 +2352,15 @@ fn main() {
         let objetivo = seleccion as f32;
         desplazamiento += (objetivo - desplazamiento) * 0.16;
         if (objetivo - desplazamiento).abs() < 0.001 { desplazamiento = objetivo; }
+        let objetivo_juego = juego_sel as f32;
+        if (objetivo_juego - desplazamiento_juego).abs() > 3.0 {
+            desplazamiento_juego = objetivo_juego;
+        } else {
+            desplazamiento_juego += (objetivo_juego - desplazamiento_juego) * 0.18;
+            if (objetivo_juego - desplazamiento_juego).abs() < 0.001 {
+                desplazamiento_juego = objetivo_juego;
+            }
+        }
         let tiempo = reloj.elapsed().as_secs_f32();
 
         dibujar_fondo(&mut buffer, tiempo);
@@ -2208,7 +2373,7 @@ fn main() {
                 ventana.set_target_fps(60);
                 dibujar_fondo(&mut buffer, tiempo);
                 dibujar_instrucciones(&mut buffer, &consola_actual_nombre, ingles, &mandos);
-                if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
                     || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
@@ -2306,7 +2471,7 @@ fn main() {
                     dibujar_fondo(&mut buffer, tiempo);
                     dibujar_ranuras(&mut buffer, &juego_actual_nombre,
                         guardar_ahora, ranura_sel, confirmar_reemplazo, ingles);
-                    if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+                    if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
                     ventana.update_with_buffer(&buffer, ANCHO, ALTO)
                         .expect("Error al dibujar");
                     continue;
@@ -2481,7 +2646,160 @@ fn main() {
             }
             continue;
         }
-        if en_juegos {
+        if en_juegos && !en_temas && matches!(tema().estilo, Estilo::Ultra) {
+            // ---- Selector Ultra: carrusel horizontal de portadas ----
+            let consola = &consolas[seleccion];
+            dibujar_texto(&mut buffer, 64, 30, 3, 0xff9a3d,
+                if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
+            let nombre_selector = nombre_tarjeta(consola, ingles).to_uppercase();
+            let escala_nombre = if nombre_selector.len() > 24 { 3 } else { 4 };
+            dibujar_texto(&mut buffer, 64, 62, escala_nombre, 0xffffff, &nombre_selector);
+            let modo_texto = match modo_orden {
+                0 => if ingles { "SORT A-Z TAB" } else { "ORDEN ALFABETICO TAB" },
+                1 => if ingles { "SORT RANDOM TAB" } else { "ORDEN AL AZAR TAB" },
+                2 => if ingles { "SORT FAMOUS TAB" } else { "ORDEN FAMOSOS TAB" },
+                _ => if ingles { "SORT MULTIPLAYER TAB" } else { "ORDEN MULTIJUGADOR TAB" },
+            };
+            let ancho_chip = modo_texto.len() as i32 * 12 + 34;
+            rect_redondeado(&mut buffer, ANCHO as i32 - 64 - ancho_chip, 38, ancho_chip, 36, 18, 0x121c30, 220);
+            texto_centrado(&mut buffer, ANCHO as i32 - 64 - ancho_chip / 2, 48, 2, 0xdbe6ff, modo_texto);
+            if !busqueda.is_empty() {
+                let texto_busqueda = format!("{}: {}", if ingles { "SEARCH" } else { "BUSCAR" }, busqueda.to_uppercase());
+                let ancho_b = texto_busqueda.len() as i32 * 12 + 34;
+                rect_redondeado(&mut buffer, 64, 112, ancho_b, 34, 17, 0xff7a1a, 235);
+                dibujar_texto_i(&mut buffer, 81, 121, 2, 0xffffff, &texto_busqueda);
+            }
+            if juegos.is_empty() {
+                panel_ultra(&mut buffer, 340, 210, 600, 260, true);
+                texto_centrado(&mut buffer, 640, 300, 3, 0xffffff,
+                    if consola.carpeta == "favoritos" {
+                        if ingles { "NO FAVORITES YET" } else { "SIN FAVORITOS TODAVIA" }
+                    } else if ingles { "NO GAMES YET" } else { "NO HAY JUEGOS TODAVIA" });
+                texto_centrado(&mut buffer, 640, 350, 2, 0xaec2e8,
+                    if consola.carpeta == "favoritos" {
+                        if ingles { "MARK GAMES WITH CTRL+F OR PAD Y" } else { "MARCA JUEGOS CON CTRL+F O LA Y DEL MANDO" }
+                    } else if ingles { "PUT YOUR GAMES IN THAT FOLDER" } else { "PON TUS JUEGOS EN ESA CARPETA" });
+            } else {
+                // Portadas vecinas decodificadas una sola vez
+                let desde = juego_sel.saturating_sub(3);
+                let hasta = (juego_sel + 4).min(juegos.len());
+                for i in desde..hasta {
+                    let (carpeta_juego, nombre_juego) = juegos[i].clone();
+                    let clave = format!("{carpeta_juego}/{nombre_juego}");
+                    if !portadas_carrusel.contains_key(&clave) {
+                        let img = cache_selector.portada(&carpeta_juego, &nombre_juego);
+                        portadas_carrusel.insert(clave, img);
+                    }
+                }
+                if portadas_carrusel.len() > 240 { portadas_carrusel.clear(); }
+                let mut orden: Vec<usize> = (desde..hasta).collect();
+                orden.sort_by(|a, b| {
+                    let da = (*a as f32 - desplazamiento_juego).abs();
+                    let db = (*b as f32 - desplazamiento_juego).abs();
+                    db.partial_cmp(&da).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                for i in orden {
+                    let distancia = i as f32 - desplazamiento_juego;
+                    if distancia.abs() > 3.2 { continue; }
+                    let cerca = (1.0 - distancia.abs().min(1.0)).powf(1.4);
+                    let cx = ANCHO as i32 / 2 + (distancia * 305.0) as i32;
+                    let w = (218.0 + 104.0 * cerca) as i32;
+                    let h = (304.0 + 96.0 * cerca) as i32;
+                    let x = cx - w / 2;
+                    let flote = if i == juego_sel { (tiempo * 2.0).sin() * 4.0 } else { 0.0 };
+                    let y = 158 + ((1.0 - cerca) * 44.0) as i32 + flote as i32;
+                    if i == juego_sel {
+                        elipse(&mut buffer, cx, y + h + 24, 180, 19, 0xff7a1a, 66);
+                        elipse(&mut buffer, cx, y + h + 24, 105, 11, 0xffb03d, 72);
+                    }
+                    panel_ultra(&mut buffer, x, y, w, h, i == juego_sel);
+                    let (carpeta_juego, nombre_juego) = &juegos[i];
+                    let clave = format!("{carpeta_juego}/{nombre_juego}");
+                    let mut dibujo = false;
+                    if let Some(Some(img)) = portadas_carrusel.get(&clave) {
+                        dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 4, w - 34, None);
+                        dibujo = true;
+                    }
+                    if !dibujo {
+                        let arte_real = consolas.iter()
+                            .find(|c| c.carpeta == *carpeta_juego)
+                            .and_then(|c| c.arte.as_ref())
+                            .or(consola.arte.as_ref());
+                        if let Some(img) = arte_real {
+                            dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 4, w - 44, None);
+                        } else if consola.carpeta == "favoritos" {
+                            corazon(&mut buffer, cx - 64, y + h / 2 - 56, 16);
+                        }
+                    }
+                    if es_favorito(&favoritos, carpeta_juego, nombre_juego) {
+                        circulo(&mut buffer, x + w - 26, y + 26, 17, 0x0a101f, 215);
+                        corazon(&mut buffer, x + w - 34, y + 19, 2);
+                    }
+                    if i != juego_sel {
+                        rect_alpha(&mut buffer, x, y, w, h, 0x04060d, ((1.0 - cerca) * 118.0) as u32);
+                    } else {
+                        let avance = (tiempo % 3.4) / 3.4;
+                        let centro = x as f32 - 70.0 + avance * (w as f32 + 140.0);
+                        for columna in x + 6..x + w - 6 {
+                            let d = (columna as f32 - centro).abs();
+                            if d < 42.0 {
+                                rect_alpha(&mut buffer, columna, y + 8, 1, h - 16, 0xffffff,
+                                    ((1.0 - d / 42.0) * 34.0) as u32);
+                            }
+                        }
+                    }
+                }
+                if juego_sel > 0 { flecha_ultra(&mut buffer, 52, 360, -1); }
+                if juego_sel + 1 < juegos.len() { flecha_ultra(&mut buffer, ANCHO as i32 - 52, 360, 1); }
+                // Titulo y datos del juego elegido, centrados
+                if let Some((carpeta_juego, j)) = juegos.get(juego_sel) {
+                    let titulo_completo = j.rsplit_once('.').map(|(t, _)| t).unwrap_or(j).to_uppercase();
+                    let titulo: String = if titulo_completo.chars().count() > 42 {
+                        format!("{}..", titulo_completo.chars().take(40).collect::<String>())
+                    } else { titulo_completo };
+                    let escala_titulo = if titulo.len() > 30 { 2 } else { 3 };
+                    texto_centrado(&mut buffer, 640, 574, escala_titulo, 0xffffff, &titulo);
+                    let stem = j.rsplit_once('.').map(|(t, _)| t).unwrap_or(j);
+                    let datos = cache_selector.datos(stem).map(|d| {
+                        let mut lineas = d.lines();
+                        let ano = lineas.next().unwrap_or("").to_string();
+                        let descripcion = lineas.collect::<Vec<_>>().join(" ").to_uppercase();
+                        (ano, descripcion)
+                    });
+                    let mut meta = String::new();
+                    if consola.carpeta == "favoritos" {
+                        if let Some(real) = consolas.iter().find(|c| c.carpeta == *carpeta_juego) {
+                            meta.push_str(&real.nombre.to_uppercase());
+                        }
+                    }
+                    if let Some((ano, descripcion)) = datos {
+                        let descripcion = if ingles { descripcion } else { traducir_genero(&descripcion) };
+                        for parte in [ano, descripcion] {
+                            if !parte.is_empty() {
+                                if !meta.is_empty() { meta.push_str("  -  "); }
+                                meta.push_str(&parte);
+                            }
+                        }
+                    }
+                    if !meta.is_empty() {
+                        let meta: String = meta.chars().take(72).collect();
+                        texto_centrado(&mut buffer, 640, 612, 2, 0xaec2e8, &meta);
+                    }
+                    let conteo = format!("{} / {}", juego_sel + 1, juegos.len());
+                    texto_centrado(&mut buffer, 640, 640, 2, 0xff9a3d, &conteo);
+                    // Barra de progreso del carrusel
+                    rect_redondeado(&mut buffer, 490, 662, 300, 6, 3, 0x263650, 255);
+                    let avance = if juegos.len() > 1 {
+                        juego_sel as f32 / (juegos.len() - 1) as f32
+                    } else { 1.0 };
+                    rect_redondeado(&mut buffer, 490, 662, (300.0 * avance).max(14.0) as i32, 6, 3, 0xff7a1a, 255);
+                }
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CAROUSEL  ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "FLECHAS CARRUSEL  ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
+        if en_juegos && !en_temas {
             let consola = &consolas[seleccion];
             dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
             let nombre_selector = nombre_tarjeta(consola, ingles).to_uppercase();
@@ -2634,17 +2952,17 @@ fn main() {
                     }
                 }
             }
-            dibujar_barra_tareas(&mut buffer, if ingles { "TYPE SEARCH  ENTER PLAY  CTRL+F/Y FAVORITE  BACKSPACE BACK" } else { "ESCRIBE BUSCAR  ENTER JUGAR  CTRL+F/Y FAVORITO  BORRAR VOLVER" });
-            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ENTER PLAY  CTRL+T THEMES  CTRL+F FAVORITE  BACKSPACE BACK" } else { "ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER" });
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
         if en_temas {
             dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "THEMES" } else { "TEMAS" });
             dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, if ingles { "CHOOSE A THEME" } else { "ELIGE UN TEMA" });
-            ventana_vintage(&mut buffer, 240, 140, 800, 490, if ingles { "THEMES" } else { "TEMAS" }, true);
+            ventana_vintage(&mut buffer, 240, 132, 800, 500, if ingles { "THEMES" } else { "TEMAS" }, true);
             for (i, t) in TEMAS.iter().enumerate() {
-                let y = 192 + i as i32 * 48;
+                let y = 180 + i as i32 * 46;
                 if i == tema_sel {
                     rectangulo_i(&mut buffer, 280, y - 8, 720, 42, tema().fila_seleccion);
                 }
@@ -2661,14 +2979,14 @@ fn main() {
                 }
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER APPLY  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER APLICAR  BORRAR VOLVER" });
-            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
         if en_remapeo {
             dibujar_remapeo(&mut buffer, &mandos, remapeo_sel, capturando_boton, ingles);
             dibujar_barra_tareas(&mut buffer, if ingles { "ENTER ASSIGN  ESC EXIT" } else { "ENTER ASIGNAR  ESC SALIR" });
-            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
@@ -2682,7 +3000,7 @@ fn main() {
                 dibujar_instrucciones(&mut buffer, &nombre, ingles, &mandos);
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
-            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
@@ -2696,17 +3014,43 @@ fn main() {
         // Carrusel horizontal de ventanas vintage, con vida: la tarjeta
         // crece al acercarse al centro, la activa flota, respira un
         // brillo que la recorre y su borde pulsa suave.
+        let ultra = matches!(tema().estilo, Estilo::Ultra);
+        if ultra {
+            rect_redondeado(&mut buffer, 452, 34, 150, 34, 17, 0xff7a1a, 235);
+            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, "ULTRA");
+            for dx in 118..760 {
+                let c = mezclar_color(0xff7a1a, 0xff3d7e, (dx - 118) as f32 / 642.0);
+                pixel_alpha(&mut buffer, dx, 132, c, 170);
+            }
+            // Puntos de paginacion del carrusel
+            let total = consolas.len() as i32;
+            let inicio_puntos = ANCHO as i32 / 2 - total * 11;
+            for i in 0..total {
+                if i as usize == seleccion {
+                    rect_redondeado(&mut buffer, inicio_puntos + i * 22 - 4, 642, 26, 8, 4, 0xff7a1a, 255);
+                } else {
+                    circulo(&mut buffer, inicio_puntos + i * 22 + 4, 646, 4, 0x8aa0c8, 170);
+                }
+            }
+        }
         for (i, c) in consolas.iter().enumerate() {
             let distancia = i as f32 - desplazamiento;
-            if distancia.abs() > 2.6 { continue; }
-            let cx = ANCHO as i32 / 2 + (distancia * 390.0) as i32;
+            if distancia.abs() > if ultra { 3.2 } else { 2.6 } { continue; }
+            let cx = ANCHO as i32 / 2 + (distancia * if ultra { 345.0 } else { 390.0 }) as i32;
             let activa = i == seleccion;
             let cerca = (1.0 - distancia.abs().min(1.0)).powf(1.5);
-            let w = (300.0 + 50.0 * cerca) as i32;
-            let h = (370.0 + 60.0 * cerca) as i32;
+            let (w, h) = if ultra {
+                ((252.0 + 132.0 * cerca) as i32, (336.0 + 108.0 * cerca) as i32)
+            } else {
+                ((300.0 + 50.0 * cerca) as i32, (370.0 + 60.0 * cerca) as i32)
+            };
             let x = cx - w / 2;
             let flote = if activa { (tiempo * 2.0).sin() * 4.0 } else { 0.0 };
-            let y = 150 + ((1.0 - cerca) * 30.0) as i32 + flote as i32;
+            let y = (if ultra { 146 } else { 150 }) + ((1.0 - cerca) * if ultra { 52.0 } else { 30.0 }) as i32 + flote as i32;
+            if ultra && activa {
+                elipse(&mut buffer, cx, y + h + 26, 190, 20, 0xff7a1a, 62);
+                elipse(&mut buffer, cx, y + h + 26, 110, 12, 0xffb03d, 70);
+            }
             if activa {
                 let sombra = 46.0 + (tiempo * 2.0).sin() * 12.0;
                 elipse(&mut buffer, cx, y + h + 22, 130, 14, 0x000000, sombra as u32);
@@ -2722,9 +3066,12 @@ fn main() {
                 );
                 dibujar_texto_i(&mut buffer, cx - conteo.len() as i32 * 9, y + h / 2 + 52, 3, tema().texto_ventana, &conteo);
             } else if let Some(img) = &c.arte {
-                dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 8, (228.0 + 32.0 * cerca) as i32, Some((x + 3, y + 30, w - 6, h - 33)));
+                dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 8, if ultra { (238.0 + 66.0 * cerca) as i32 } else { (228.0 + 32.0 * cerca) as i32 }, Some((x + 3, y + 30, w - 6, h - 33)));
             } else {
                 dibujar_consola(&mut buffer, cx, y + h / 2 + 20, &c.nombre, activa);
+            }
+            if ultra && !activa {
+                rect_alpha(&mut buffer, x, y, w, h, 0x04060d, ((1.0 - cerca) * 105.0) as u32);
             }
             if activa {
                 // Borde que pulsa
@@ -2753,7 +3100,7 @@ fn main() {
         }
 
         dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS/PAD MOVE  ENTER/A PLAY  T THEMES  I HELP  M REMAP" } else { "FLECHAS/MANDO MOVER  ENTER/A JUGAR  T TEMAS  I AYUDA  M REMAPEAR" });
-        if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+        if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }
     if !pantalla_completa {
