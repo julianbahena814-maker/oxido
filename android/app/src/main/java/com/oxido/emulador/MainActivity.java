@@ -10,6 +10,9 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.Configuration;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
@@ -26,6 +29,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -76,7 +80,10 @@ public class MainActivity extends Activity {
         {"WonderSwan", "wonderswan", "mednafen_wswan"},
         {"Atari Jaguar", "jaguar", "virtualjaguar", "mame"},
     };
-    static final int FONDO = 0xFF14100C, TARJETA = 0xFF241C14, TEXTO = 0xFFF2E3C6, ACENTO = 0xFFE8A33D;
+    // Tema Planeta: espacio azul/morado con anillo dorado, como escritorio.
+    static final int FONDO = 0xFF0B1026, FONDO2 = 0xFF241243, TARJETA = 0xFF1E2547,
+        TARJETA2 = 0xFF33205E, TEXTO = 0xFFF5EFE0, SUAVE = 0xFFB9BEDD,
+        ACENTO = 0xFFE8A33D, ACENTO2 = 0xFFF2C14E, OSCURO = 0xFF1A1206;
 
     File base;           // .../Android/data/com.oxido.emulador/files
     File dirCores;       // memoria interna: dlopen no funciona desde sdcard
@@ -131,62 +138,144 @@ public class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
+
+    // ---------- Estilo Planeta ----------
+    GradientDrawable degradado(int[] colores, float radioDp) {
+        GradientDrawable g = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, colores);
+        g.setCornerRadius(dp(radioDp));
+        return g;
+    }
+
+    GradientDrawable fondoTarjeta() {
+        GradientDrawable g = degradado(new int[]{TARJETA, TARJETA2}, 22);
+        g.setStroke(dp(2), 0x66E8A33D);
+        return g;
+    }
+
+    boolean esVertical() {
+        return getResources().getConfiguration().orientation
+            == Configuration.ORIENTATION_PORTRAIT;
+    }
+
+    LinearLayout raizBase() {
+        LinearLayout raiz = new LinearLayout(this);
+        raiz.setOrientation(LinearLayout.VERTICAL);
+        raiz.setBackground(degradado(new int[]{FONDO, FONDO2, 0xFF090B18}, 0));
+        return raiz;
+    }
+
+    TextView texto(String s, float sp, int color, boolean negrita) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (negrita) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    Bitmap arteDe(String slug) {
+        try (InputStream in = getAssets().open("arte/" + slug + ".png")) {
+            return BitmapFactory.decodeStream(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    LinearLayout encabezado() {
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER);
+        fila.setPadding(0, dp(16), 0, dp(2));
+        ImageView icono = new ImageView(this);
+        icono.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+        Bitmap bmp = arteDe("icono");
+        if (bmp != null) icono.setImageBitmap(bmp);
+        fila.addView(icono);
+        TextView titulo = texto("  ÓXIDO", 34, ACENTO2, true);
+        titulo.setLetterSpacing(0.18f);
+        fila.addView(titulo);
+        return fila;
+    }
+
+    LinearLayout tarjetaConsola(String[] c) {
+        LinearLayout tarjeta = new LinearLayout(this);
+        tarjeta.setOrientation(LinearLayout.VERTICAL);
+        tarjeta.setGravity(Gravity.CENTER_HORIZONTAL);
+        tarjeta.setBackground(fondoTarjeta());
+        tarjeta.setElevation(dp(6));
+        tarjeta.setPadding(dp(14), dp(14), dp(14), dp(12));
+        ImageView arte = new ImageView(this);
+        arte.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap bmp = arteDe(c[1]);
+        if (bmp != null) arte.setImageBitmap(bmp);
+        tarjeta.addView(arte, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView nombre = texto(c[0], 17, TEXTO, true);
+        nombre.setGravity(Gravity.CENTER);
+        nombre.setMaxLines(2);
+        nombre.setPadding(0, dp(10), 0, 0);
+        tarjeta.addView(nombre);
+        int n = listarJuegos(c[1]).size();
+        TextView cuantos = texto(n == 0 ? "sin juegos todavía" : n + " juego(s)",
+                                 14, ACENTO, false);
+        cuantos.setGravity(Gravity.CENTER);
+        tarjeta.addView(cuantos);
+        tarjeta.setOnClickListener(v -> mostrarJuegos(c));
+        return tarjeta;
+    }
+
     // ---------- Carrusel de consolas ----------
     void mostrarCarrusel() {
         detenerJuego();
+        consolaActual = null;
+        vistaJuego = null;
         pantallaCompleta();
-        LinearLayout raiz = new LinearLayout(this);
-        raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setBackgroundColor(FONDO);
-        TextView titulo = new TextView(this);
-        titulo.setText("ÓXIDO");
-        titulo.setTextColor(ACENTO);
-        titulo.setTextSize(34);
-        titulo.setGravity(Gravity.CENTER);
-        titulo.setPadding(0, dp(14), 0, dp(2));
-        raiz.addView(titulo);
-        TextView sub = new TextView(this);
-        sub.setText("25 consolas · toca una para ver tus juegos");
-        sub.setTextColor(TEXTO);
+        LinearLayout raiz = raizBase();
+        raiz.addView(encabezado());
+        TextView sub = texto("25 consolas · toca una para ver tus juegos", 15, SUAVE, false);
         sub.setGravity(Gravity.CENTER);
+        sub.setPadding(dp(16), dp(2), dp(16), dp(6));
         raiz.addView(sub);
-
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        LinearLayout fila = new LinearLayout(this);
-        fila.setOrientation(LinearLayout.HORIZONTAL);
-        fila.setPadding(dp(16), dp(18), dp(16), dp(18));
-        for (String[] c : CONSOLAS) {
-            LinearLayout tarjeta = new LinearLayout(this);
-            tarjeta.setOrientation(LinearLayout.VERTICAL);
-            tarjeta.setBackgroundColor(TARJETA);
-            tarjeta.setPadding(dp(12), dp(12), dp(12), dp(12));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(190), dp(250));
-            lp.setMargins(dp(8), 0, dp(8), 0);
-            tarjeta.setLayoutParams(lp);
-            ImageView arte = new ImageView(this);
-            arte.setLayoutParams(new LinearLayout.LayoutParams(dp(166), dp(166)));
-            try (InputStream in = getAssets().open("arte/" + c[1] + ".png")) {
-                arte.setImageBitmap(BitmapFactory.decodeStream(in));
-            } catch (Exception ignored) {}
-            tarjeta.addView(arte);
-            TextView nombre = new TextView(this);
-            nombre.setText(c[0]);
-            nombre.setTextColor(TEXTO);
-            nombre.setTextSize(17);
-            nombre.setGravity(Gravity.CENTER);
-            nombre.setPadding(0, dp(10), 0, 0);
-            tarjeta.addView(nombre);
-            TextView cuantos = new TextView(this);
-            int n = listarJuegos(c[1]).size();
-            cuantos.setText(n == 0 ? "sin juegos todavía" : n + " juego(s)");
-            cuantos.setTextColor(ACENTO);
-            cuantos.setGravity(Gravity.CENTER);
-            tarjeta.addView(cuantos);
-            tarjeta.setOnClickListener(v -> mostrarJuegos(c));
-            fila.addView(tarjeta);
+        if (esVertical()) {
+            // Vertical: cuadricula de 2 columnas que baja.
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout columna = new LinearLayout(this);
+            columna.setOrientation(LinearLayout.VERTICAL);
+            columna.setPadding(dp(14), dp(10), dp(14), dp(18));
+            for (int i = 0; i < CONSOLAS.length; i += 2) {
+                LinearLayout fila = new LinearLayout(this);
+                fila.setOrientation(LinearLayout.HORIZONTAL);
+                for (int j = i; j < Math.min(i + 2, CONSOLAS.length); j++) {
+                    LinearLayout tarjeta = tarjetaConsola(CONSOLAS[j]);
+                    LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, dp(215), 1);
+                    lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+                    fila.addView(tarjeta, lp);
+                }
+                if (i + 1 >= CONSOLAS.length) {
+                    fila.addView(new View(this),
+                        new LinearLayout.LayoutParams(0, dp(215), 1));
+                }
+                columna.addView(fila);
+            }
+            scroll.addView(columna);
+            raiz.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        } else {
+            // Horizontal: carrusel que se desliza de lado.
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            LinearLayout fila = new LinearLayout(this);
+            fila.setOrientation(LinearLayout.HORIZONTAL);
+            fila.setPadding(dp(16), dp(14), dp(16), dp(18));
+            for (String[] c : CONSOLAS) {
+                LinearLayout tarjeta = tarjetaConsola(c);
+                LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(dp(200), -1);
+                lp.setMargins(dp(8), 0, dp(8), 0);
+                fila.addView(tarjeta, lp);
+            }
+            scroll.addView(fila);
+            raiz.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         }
-        scroll.addView(fila);
-        raiz.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         setContentView(raiz);
     }
 
@@ -218,22 +307,24 @@ public class MainActivity extends Activity {
         vistaJuego = null;
         consolaActual = consola;
         pantallaCompleta();
-        LinearLayout raiz = new LinearLayout(this);
-        raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setBackgroundColor(FONDO);
+        LinearLayout raiz = raizBase();
         LinearLayout barra = new LinearLayout(this);
         barra.setOrientation(LinearLayout.HORIZONTAL);
-        barra.setPadding(dp(10), dp(10), dp(10), dp(10));
+        barra.setGravity(Gravity.CENTER_VERTICAL);
+        barra.setPadding(dp(14), dp(14), dp(14), dp(10));
         Button atras = boton("← Consolas");
         atras.setOnClickListener(v -> mostrarCarrusel());
         barra.addView(atras);
-        TextView titulo = new TextView(this);
-        titulo.setText("  " + consola[0]);
-        titulo.setTextColor(ACENTO);
-        titulo.setTextSize(24);
+        ImageView arte = new ImageView(this);
+        arte.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap bmp = arteDe(consola[1]);
+        if (bmp != null) arte.setImageBitmap(bmp);
+        LinearLayout.LayoutParams lpArte = new LinearLayout.LayoutParams(dp(44), dp(44));
+        lpArte.setMargins(dp(12), 0, dp(4), 0);
+        barra.addView(arte, lpArte);
+        TextView titulo = texto(consola[0], 23, TEXTO, true);
         barra.addView(titulo);
-        View espacio = new View(this);
-        barra.addView(espacio, new LinearLayout.LayoutParams(0, 1, 1));
+        barra.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         Button agregar = boton("+ Agregar juegos");
         agregar.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -247,31 +338,41 @@ public class MainActivity extends Activity {
 
         List<File> juegos = listarJuegos(consola[1]);
         if (juegos.isEmpty()) {
-            TextView vacio = new TextView(this);
-            vacio.setText("No hay juegos de " + consola[0] + " todavía.\n\n"
+            LinearLayout tarjeta = new LinearLayout(this);
+            tarjeta.setOrientation(LinearLayout.VERTICAL);
+            tarjeta.setBackground(fondoTarjeta());
+            tarjeta.setElevation(dp(6));
+            tarjeta.setPadding(dp(24), dp(24), dp(24), dp(24));
+            TextView vacio = texto("No hay juegos de " + consola[0] + " todavía.\n\n"
                 + "Pica «+ Agregar juegos» y elige tus ROMs, o cópialas por USB a:\n"
-                + base.getAbsolutePath() + "/juegos/" + consola[1]);
-            vacio.setTextColor(TEXTO);
-            vacio.setTextSize(17);
-            vacio.setPadding(dp(24), dp(24), dp(24), dp(24));
-            raiz.addView(vacio);
+                + base.getAbsolutePath() + "/juegos/" + consola[1], 16, TEXTO, false);
+            tarjeta.addView(vacio);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(dp(18), dp(14), dp(18), dp(18));
+            raiz.addView(tarjeta, lp);
         } else {
-            ListView lista = new ListView(this);
-            List<String> nombres = new ArrayList<>();
-            for (File f : juegos) nombres.add(f.getName().replaceFirst("\\.[^.]+$", ""));
-            ArrayAdapter<String> adaptador = new ArrayAdapter<String>(
-                    this, android.R.layout.simple_list_item_1, nombres) {
-                @Override public View getView(int pos, View v, android.view.ViewGroup padre) {
-                    TextView t = (TextView) super.getView(pos, v, padre);
-                    t.setTextColor(TEXTO);
-                    t.setTextSize(19);
-                    t.setPadding(dp(20), dp(14), dp(20), dp(14));
-                    return t;
-                }
-            };
-            lista.setAdapter(adaptador);
-            lista.setOnItemClickListener((p, v, pos, id) -> lanzar(consola, juegos.get(pos)));
-            raiz.addView(lista, new LinearLayout.LayoutParams(-1, -1));
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout columna = new LinearLayout(this);
+            columna.setOrientation(LinearLayout.VERTICAL);
+            columna.setPadding(dp(18), dp(6), dp(18), dp(18));
+            for (File juego : juegos) {
+                LinearLayout fila = new LinearLayout(this);
+                fila.setOrientation(LinearLayout.HORIZONTAL);
+                fila.setGravity(Gravity.CENTER_VERTICAL);
+                fila.setBackground(fondoTarjeta());
+                fila.setElevation(dp(4));
+                fila.setPadding(dp(20), dp(16), dp(20), dp(16));
+                TextView nombre = texto(
+                    juego.getName().replaceFirst("\\.[^.]+$", ""), 18, TEXTO, true);
+                fila.addView(nombre, new LinearLayout.LayoutParams(0, -2, 1));
+                fila.addView(texto("▶", 20, ACENTO2, true));
+                fila.setOnClickListener(v -> lanzar(consola, juego));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.setMargins(0, dp(6), 0, dp(6));
+                columna.addView(fila, lp);
+            }
+            scroll.addView(columna);
+            raiz.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         }
         setContentView(raiz);
     }
@@ -279,8 +380,12 @@ public class MainActivity extends Activity {
     Button boton(String texto) {
         Button b = new Button(this);
         b.setText(texto);
-        b.setTextColor(FONDO);
-        b.setBackgroundColor(ACENTO);
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(OSCURO);
+        b.setBackground(degradado(new int[]{ACENTO2, ACENTO}, 999));
+        b.setElevation(dp(4));
+        b.setPadding(dp(18), dp(10), dp(18), dp(10));
         return b;
     }
 
@@ -464,6 +569,18 @@ public class MainActivity extends Activity {
         Nativo.cerrar();
     }
 
+    @Override public void onConfigurationChanged(Configuration nueva) {
+        super.onConfigurationChanged(nueva);
+        pantallaCompleta();
+        if (jugando) {
+            if (vistaJuego != null) vistaJuego.invalidate();
+        } else if (consolaActual != null) {
+            mostrarJuegos(consolaActual);
+        } else {
+            mostrarCarrusel();
+        }
+    }
+
     @Override public void onBackPressed() {
         if (jugando && consolaActual != null) {
             mostrarJuegos(consolaActual);
@@ -510,28 +627,55 @@ public class MainActivity extends Activity {
             postInvalidate();
         }
 
+        boolean vertical() { return getHeight() > getWidth(); }
+
+        // Donde va la imagen del juego: vertical arriba, horizontal completa.
+        RectF rectFrame() {
+            if (bitmap == null) return new RectF(0, 0, getWidth(), getHeight());
+            float ratio = (float) bitmap.getWidth() / bitmap.getHeight();
+            if (vertical()) {
+                float dw = getWidth();
+                float dh = Math.min(dw / ratio, getHeight() * 0.46f);
+                dw = dh * ratio;
+                return new RectF((getWidth() - dw) / 2, dp(10),
+                                 (getWidth() + dw) / 2, dp(10) + dh);
+            }
+            float escala = Math.min((float) getWidth() / bitmap.getWidth(),
+                                    (float) getHeight() / bitmap.getHeight());
+            float dw = bitmap.getWidth() * escala, dh = bitmap.getHeight() * escala;
+            return new RectF((getWidth() - dw) / 2, (getHeight() - dh) / 2,
+                             (getWidth() + dw) / 2, (getHeight() + dh) / 2);
+        }
+
         void definirZonas() {
             zonas.clear(); bits.clear(); etiquetas.clear();
-            float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 9f;
-            // Cruceta abajo a la izquierda
-            float cx = u * 1.7f, cy = h - u * 1.7f;
-            zona(cx - u * .55f, cy - u * 1.65f, cx + u * .55f, cy - u * .55f, 1 << 4, "▲");
-            zona(cx - u * .55f, cy + u * .55f, cx + u * .55f, cy + u * 1.65f, 1 << 5, "▼");
-            zona(cx - u * 1.65f, cy - u * .55f, cx - u * .55f, cy + u * .55f, 1 << 6, "◀");
-            zona(cx + u * .55f, cy - u * .55f, cx + u * 1.65f, cy + u * .55f, 1 << 7, "▶");
-            // Botones abajo a la derecha: A der, B abajo, X arriba, Y izq
-            float bx = w - u * 1.7f, by = h - u * 1.7f;
-            zona(bx + u * .65f, by - u * .6f, bx + u * 1.85f, by + u * .6f, 1 << 8, "A");
-            zona(bx - u * .6f, by + u * .65f, bx + u * .6f, by + u * 1.85f, 1 << 0, "B");
-            zona(bx - u * .6f, by - u * 1.85f, bx + u * .6f, by - u * .65f, 1 << 9, "X");
-            zona(bx - u * 1.85f, by - u * .6f, bx - u * .65f, by + u * .6f, 1 << 1, "Y");
-            // L / R arriba
-            zona(u * .3f, u * .25f, u * 2.1f, u * 1.05f, 1 << 10, "L");
-            zona(w - u * 2.1f, u * .25f, w - u * .3f, u * 1.05f, 1 << 11, "R");
+            float w = getWidth(), h = getHeight();
+            // Controles grandes y claros en ambas orientaciones.
+            float u = vertical() ? Math.min(w / 8.6f, h / 15f)
+                                 : Math.min(w, h) / 8.2f;
+            float cy = h - u * 2.15f;
+            float cx = u * 1.95f, bx = w - u * 1.95f;
+            // Cruceta: zonas anchas que se cruzan, diagonales incluidas
+            zona(cx - u * 1.05f, cy - u * 1.9f, cx + u * 1.05f, cy - u * .45f, 1 << 4, "▲");
+            zona(cx - u * 1.05f, cy + u * .45f, cx + u * 1.05f, cy + u * 1.9f, 1 << 5, "▼");
+            zona(cx - u * 1.9f, cy - u * 1.05f, cx - u * .45f, cy + u * 1.05f, 1 << 6, "◀");
+            zona(cx + u * .45f, cy - u * 1.05f, cx + u * 1.9f, cy + u * 1.05f, 1 << 7, "▶");
+            // Botones: A derecha, B abajo, X arriba, Y izquierda
+            zona(bx + u * .55f, cy - u * .68f, bx + u * 1.95f, cy + u * .68f, 1 << 8, "A");
+            zona(bx - u * .68f, cy + u * .55f, bx + u * .68f, cy + u * 1.95f, 1 << 0, "B");
+            zona(bx - u * .68f, cy - u * 1.95f, bx + u * .68f, cy - u * .55f, 1 << 9, "X");
+            zona(bx - u * 1.95f, cy - u * .68f, bx - u * .55f, cy + u * .68f, 1 << 1, "Y");
+            // L / R: en vertical sobre los controles, en horizontal arriba
+            float ly = vertical() ? h * 0.50f : u * .3f;
+            zona(u * .35f, ly, u * 2.3f, ly + u * .95f, 1 << 10, "L");
+            zona(w - u * 2.3f, ly, w - u * .35f, ly + u * .95f, 1 << 11, "R");
             // SELECT / START abajo al centro
-            zona(w / 2 - u * 1.7f, h - u * .85f, w / 2 - u * .25f, h - u * .2f, 1 << 2, "SELECT");
-            zona(w / 2 + u * .25f, h - u * .85f, w / 2 + u * 1.7f, h - u * .2f, 1 << 3, "START");
-            zonaMenu = new RectF(w / 2 - u * .8f, u * .25f, w / 2 + u * .8f, u * 1.05f);
+            zona(w / 2 - u * 1.85f, h - u * .95f, w / 2 - u * .25f, h - u * .25f, 1 << 2, "SELECT");
+            zona(w / 2 + u * .25f, h - u * .95f, w / 2 + u * 1.85f, h - u * .25f, 1 << 3, "START");
+            // MENU arriba al centro en horizontal, arriba a la derecha en vertical
+            zonaMenu = vertical()
+                ? new RectF(w - u * 2.3f, u * .3f, w - u * .35f, u * 1.25f)
+                : new RectF(w / 2 - u * .95f, u * .3f, w / 2 + u * .95f, u * 1.25f);
         }
 
         void zona(float l, float t, float r, float b, int bit, String etiqueta) {
@@ -546,35 +690,58 @@ public class MainActivity extends Activity {
         }
 
         @Override protected synchronized void onDraw(Canvas lienzo) {
-            lienzo.drawColor(Color.BLACK);
+            // Fondo Planeta con degradado
+            Paint fondo = new Paint();
+            fondo.setShader(new android.graphics.LinearGradient(
+                0, 0, getWidth(), getHeight(),
+                new int[]{FONDO, FONDO2, 0xFF090B18}, null,
+                android.graphics.Shader.TileMode.CLAMP));
+            lienzo.drawRect(0, 0, getWidth(), getHeight(), fondo);
             if (bitmap != null) {
-                float escala = Math.min((float) getWidth() / bitmap.getWidth(),
-                                        (float) getHeight() / bitmap.getHeight());
-                float dw = bitmap.getWidth() * escala, dh = bitmap.getHeight() * escala;
-                RectF destino = new RectF((getWidth() - dw) / 2, (getHeight() - dh) / 2,
-                                          (getWidth() + dw) / 2, (getHeight() + dh) / 2);
+                RectF destino = rectFrame();
+                Paint marco = new Paint(Paint.ANTI_ALIAS_FLAG);
+                marco.setColor(0xAAE8A33D);
+                marco.setStyle(Paint.Style.STROKE);
+                marco.setStrokeWidth(dp(2));
+                lienzo.drawRoundRect(destino, dp(10), dp(10), marco);
                 lienzo.drawBitmap(bitmap, null, destino, pintura);
             }
             int mascara = mascaraActual();
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
             for (int i = 0; i < zonas.size(); i++) {
                 boolean activo = (mascara & bits.get(i)) != 0;
-                p.setColor(activo ? 0xCC_E8A33D : 0x55_F2E3C6);
-                p.setStyle(Paint.Style.FILL);
                 RectF z = zonas.get(i);
-                lienzo.drawRoundRect(z, z.height() / 2, z.height() / 2, p);
-                p.setColor(activo ? Color.BLACK : TEXTO);
-                p.setTextSize(Math.min(z.height() * .5f, dp(22)));
-                lienzo.drawText(etiquetas.get(i), z.centerX(),
+                float radio = Math.min(z.width(), z.height()) / 2;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(activo ? 0xDDE8A33D : 0x99252E5E);
+                lienzo.drawRoundRect(z, radio, radio, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(2));
+                p.setColor(activo ? ACENTO2 : 0xCCE8A33D);
+                lienzo.drawRoundRect(z, radio, radio, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(activo ? OSCURO : TEXTO);
+                String etiqueta = etiquetas.get(i);
+                p.setTextSize(etiqueta.length() > 1
+                    ? Math.min(z.height() * .42f, dp(17))
+                    : Math.min(z.height() * .55f, dp(26)));
+                lienzo.drawText(etiqueta, z.centerX(),
                                 z.centerY() + p.getTextSize() * .35f, p);
             }
             if (zonaMenu != null) {
-                p.setColor(0x55_F2E3C6);
+                float radio = zonaMenu.height() / 2;
                 p.setStyle(Paint.Style.FILL);
-                lienzo.drawRoundRect(zonaMenu, zonaMenu.height() / 2, zonaMenu.height() / 2, p);
+                p.setColor(0x99252E5E);
+                lienzo.drawRoundRect(zonaMenu, radio, radio, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(2));
+                p.setColor(0xCCE8A33D);
+                lienzo.drawRoundRect(zonaMenu, radio, radio, p);
+                p.setStyle(Paint.Style.FILL);
                 p.setColor(TEXTO);
-                p.setTextSize(dp(18));
+                p.setTextSize(dp(17));
                 lienzo.drawText("MENÚ", zonaMenu.centerX(),
                                 zonaMenu.centerY() + p.getTextSize() * .35f, p);
             }
