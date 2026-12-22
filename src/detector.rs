@@ -40,45 +40,95 @@ fn en(cabecera: &[u8], pos: usize, esperado: &[u8]) -> bool {
         && &cabecera[pos..pos + esperado.len()] == esperado
 }
 
-// Consola segun la carpeta padre, para formatos ambiguos
-// (.iso/.bin/.chd/.rvz/.cue/.zip de arcade). Sin pista clara, None.
+// Consola segun las carpetas de la ruta, para formatos ambiguos
+// (.iso/.bin/.chd/.rvz/.cue/.zip de arcade) y ROMs homebrew sin
+// cabecera valida. Se revisan todas las componentes, no solo la
+// carpeta padre: p. ej. juegos/gba/Ridge.gba o respaldos/.../nds/.
+// Nombres largos por contenido; cortos (nes, ds, gb) solo exactos
+// para no confundir carpetas cualquiera.
 fn pista_carpeta(ruta: &Path) -> Option<&'static str> {
-    let padre = ruta
+    let componentes: Vec<String> = ruta
         .parent()
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().to_lowercase())
+        .map(|padre| {
+            padre
+                .components()
+                .filter_map(|c| match c {
+                    std::path::Component::Normal(n) => {
+                        Some(n.to_string_lossy().to_lowercase())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
         .unwrap_or_default();
-    let p = padre.as_str();
-    let contiene = |claves: &[&str]| claves.iter().any(|c| p.contains(c));
-    if contiene(&["ps2", "playstation 2", "playstation2"]) {
-        Some("ps2")
-    } else if contiene(&["psp", "playstation portable"]) {
-        Some("psp")
-    } else if contiene(&["psx", "ps1", "playstation"]) {
-        Some("psx")
-    } else if contiene(&["gamecube", "game cube", "ngc"]) {
-        Some("gamecube")
-    } else if contiene(&["wiiu", "wii u"]) {
-        Some("wiiu")
-    } else if contiene(&["wii"]) {
-        Some("wii")
-    } else if contiene(&["dreamcast"]) {
-        Some("dreamcast")
-    } else if contiene(&["saturn"]) {
-        Some("saturn")
-    } else if contiene(&["xbox"]) {
-        Some("xbox")
-    } else if contiene(&["neo geo", "neogeo", "neo-geo"]) {
-        Some("neogeo")
-    } else if contiene(&["arcade", "mame", "fbneo"]) {
-        Some("arcade")
-    } else if contiene(&["genesis", "mega drive", "megadrive"]) {
-        Some("genesis")
-    } else if contiene(&["atari"]) {
-        Some("atari2600")
-    } else {
-        None
+    // De la carpeta mas cercana a la mas lejana.
+    for p in componentes.iter().rev() {
+        let contiene = |claves: &[&str]| claves.iter().any(|c| p.contains(c));
+        let exacta = |claves: &[&str]| claves.iter().any(|c| p == c);
+        let consola = if contiene(&["ps2", "playstation 2", "playstation2"]) {
+            Some("ps2")
+        } else if contiene(&["psp", "playstation portable"]) {
+            Some("psp")
+        } else if contiene(&["psx", "ps1", "playstation"]) {
+            Some("psx")
+        } else if contiene(&["gamecube", "game cube", "ngc"]) {
+            Some("gamecube")
+        } else if contiene(&["wiiu", "wii u"]) {
+            Some("wiiu")
+        } else if contiene(&["wii"]) {
+            Some("wii")
+        } else if contiene(&["dreamcast"]) {
+            Some("dreamcast")
+        } else if contiene(&["saturn"]) {
+            Some("saturn")
+        } else if contiene(&["xbox"]) {
+            Some("xbox")
+        } else if contiene(&["neo geo", "neogeo", "neo-geo"]) {
+            Some("neogeo")
+        } else if contiene(&["arcade", "mame", "fbneo"]) {
+            Some("arcade")
+        } else if contiene(&["genesis", "mega drive", "megadrive"]) {
+            Some("genesis")
+        } else if contiene(&["game gear", "gamegear"]) {
+            Some("gamegear")
+        } else if contiene(&["game boy advance", "gameboy advance"])
+            || exacta(&["gba"])
+        {
+            Some("gba")
+        } else if contiene(&["game boy", "gameboy"]) || exacta(&["gb", "gbc"]) {
+            Some("gameboy")
+        } else if contiene(&["super nintendo", "super famicom"])
+            || exacta(&["snes", "sfc"])
+        {
+            Some("snes")
+        } else if contiene(&["nintendo 64"]) || exacta(&["n64"]) {
+            Some("n64")
+        } else if contiene(&["nintendo ds"]) || exacta(&["nds", "ds"]) {
+            Some("nds")
+        } else if exacta(&["3ds"]) {
+            Some("3ds")
+        } else if contiene(&["pc engine", "pc-engine", "turbografx"])
+            || exacta(&["pce"])
+        {
+            Some("pce")
+        } else if contiene(&["wonderswan"]) {
+            Some("wonderswan")
+        } else if contiene(&["jaguar"]) {
+            Some("jaguar")
+        } else if contiene(&["ps vita", "psvita"]) || exacta(&["vita"]) {
+            Some("vita")
+        } else if contiene(&["atari"]) {
+            Some("atari2600")
+        } else if exacta(&["nes", "famicom"]) {
+            Some("nes")
+        } else {
+            None
+        };
+        if consola.is_some() {
+            return consola;
+        }
     }
+    None
 }
 
 // SNES: la cabecera interna trae checksum y su complemento, que
@@ -120,74 +170,64 @@ pub fn clasificar(ruta: &Path, cabecera: &[u8], tamano: u64) -> Clasificacion {
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let juego = |c: &'static str| Clasificacion::Juego(c);
+    // Cabecera valida, o carpeta de esa consola: las ROMs homebrew
+    // a veces no traen logo/magic (Ridge GBA, MicroCity NDS) pero
+    // viven en juegos/<consola>/ y si son juegos.
+    let juego_si = |valida: bool, c: &'static str| {
+        if valida || pista_carpeta(ruta) == Some(c) {
+            Clasificacion::Juego(c)
+        } else {
+            Clasificacion::Dudoso
+        }
+    };
     match ext.as_str() {
-        "nes" => {
-            if en(cabecera, 0, b"NES\x1a") { juego("nes") } else { Clasificacion::Dudoso }
-        }
-        "fds" => {
-            if en(cabecera, 0, b"FDS\x1a") { juego("nes") } else { Clasificacion::Dudoso }
-        }
-        "gb" | "gbc" => {
-            if en(cabecera, 0x104, &LOGO_NINTENDO) { juego("gameboy") } else { Clasificacion::Dudoso }
-        }
-        "gba" => {
-            if en(cabecera, 0x04, &LOGO_NINTENDO) { juego("gba") } else { Clasificacion::Dudoso }
-        }
-        "sfc" | "smc" => {
-            if es_snes(cabecera, tamano) { juego("snes") } else { Clasificacion::Dudoso }
-        }
+        "nes" => juego_si(en(cabecera, 0, b"NES\x1a"), "nes"),
+        "fds" => juego_si(en(cabecera, 0, b"FDS\x1a"), "nes"),
+        "gb" | "gbc" => juego_si(en(cabecera, 0x104, &LOGO_NINTENDO), "gameboy"),
+        "gba" => juego_si(en(cabecera, 0x04, &LOGO_NINTENDO), "gba"),
+        "sfc" | "smc" => juego_si(es_snes(cabecera, tamano), "snes"),
         "n64" | "z64" | "v64" => {
             let magias: [&[u8]; 3] = [
                 &[0x80, 0x37, 0x12, 0x40],
                 &[0x37, 0x80, 0x40, 0x12],
                 &[0x40, 0x12, 0x37, 0x80],
             ];
-            if magias.iter().any(|m| en(cabecera, 0, m)) {
-                juego("n64")
-            } else {
-                Clasificacion::Dudoso
-            }
+            juego_si(magias.iter().any(|m| en(cabecera, 0, m)), "n64")
         }
-        "nds" => {
-            if en(cabecera, 0xC0, &LOGO_NINTENDO) { juego("nds") } else { Clasificacion::Dudoso }
-        }
-        "3ds" | "cci" => {
-            if en(cabecera, 0x100, b"NCSD") { juego("3ds") } else { Clasificacion::Dudoso }
-        }
+        "nds" => juego_si(en(cabecera, 0xC0, &LOGO_NINTENDO), "nds"),
+        "3ds" | "cci" => juego_si(en(cabecera, 0x100, b"NCSD"), "3ds"),
         "cia" => juego("3ds"),
-        "md" | "gen" => {
-            if en(cabecera, 0x100, b"SEGA") { juego("genesis") } else { Clasificacion::Dudoso }
-        }
-        "smd" => juego("genesis"),
-        "gg" => {
-            if en(cabecera, 0x7FF0, b"TMR SEGA")
-                || en(cabecera, 0x3FF0, b"TMR SEGA")
-                || en(cabecera, 0x1FF0, b"TMR SEGA")
+        // Ojo: .md casi siempre es Markdown (README de docs), no
+        // Genesis. Solo es juego con cabecera SEGA o en carpeta
+        // de Genesis; si no, ni dudoso: no es juego.
+        "md" => {
+            if en(cabecera, 0x100, b"SEGA")
+                || pista_carpeta(ruta) == Some("genesis")
             {
-                juego("gamegear")
+                juego("genesis")
             } else {
-                Clasificacion::Dudoso
+                Clasificacion::No
             }
         }
+        "gen" => juego_si(en(cabecera, 0x100, b"SEGA"), "genesis"),
+        "smd" => juego("genesis"),
+        "gg" => juego_si(
+            en(cabecera, 0x7FF0, b"TMR SEGA")
+                || en(cabecera, 0x3FF0, b"TMR SEGA")
+                || en(cabecera, 0x1FF0, b"TMR SEGA"),
+            "gamegear",
+        ),
         "a26" => juego("atari2600"),
         "pce" => juego("pce"),
         "ws" | "wsc" => juego("wonderswan"),
         "jag" | "j64" => juego("jaguar"),
         "gdi" | "cdi" => juego("dreamcast"),
         "gcm" | "gcz" => juego("gamecube"),
-        "wbfs" => {
-            if en(cabecera, 0, b"WBFS") { juego("wii") } else { Clasificacion::Dudoso }
-        }
-        "cso" => {
-            if en(cabecera, 0, b"CISO") { juego("psp") } else { Clasificacion::Dudoso }
-        }
-        "pbp" => {
-            if en(cabecera, 0, b"\x00PBP") { juego("psp") } else { Clasificacion::Dudoso }
-        }
+        "wbfs" => juego_si(en(cabecera, 0, b"WBFS"), "wii"),
+        "cso" => juego_si(en(cabecera, 0, b"CISO"), "psp"),
+        "pbp" => juego_si(en(cabecera, 0, b"\x00PBP"), "psp"),
         "vpk" => juego("vita"),
-        "xbe" => {
-            if en(cabecera, 0, b"XBEH") { juego("xbox") } else { Clasificacion::Dudoso }
-        }
+        "xbe" => juego_si(en(cabecera, 0, b"XBEH"), "xbox"),
         // Ambiguos: solo con cabecera de disco y pista de carpeta.
         "iso" => {
             let es_iso = en(cabecera, 0x8001, b"CD001")
@@ -219,9 +259,15 @@ pub fn clasificar(ruta: &Path, cabecera: &[u8], tamano: u64) -> Clasificacion {
                 None => Clasificacion::Dudoso,
             }
         }
+        // .bin suelto casi siempre es cache o datos de navegador,
+        // no un juego: solo con pista de carpeta, o con su .cue
+        // hermano (disco sin consola clara: dudoso).
         "bin" | "cue" => match pista_carpeta(ruta) {
             Some(c) => juego(c),
-            None => Clasificacion::Dudoso,
+            None if ext == "bin" && ruta.with_extension("cue").is_file() => {
+                Clasificacion::Dudoso
+            }
+            None => Clasificacion::No,
         },
         "zip" => clasificar_zip(ruta),
         _ => Clasificacion::No,
@@ -241,6 +287,7 @@ fn clasificar_zip(ruta: &Path) -> Clasificacion {
     let mut consola: Option<&'static str> = None;
     let mut es_vita = false;
     let mut es_arcade = false;
+    let mut es_nucleo = false;
     for i in 0..zip.len() {
         let Ok(entrada) = zip.by_index(i) else { continue };
         let nombre = entrada.name().replace('\\', "/").to_lowercase();
@@ -252,6 +299,11 @@ fn clasificar_zip(ruta: &Path) -> Clasificacion {
             continue;
         }
         let ext = nombre.rsplit('.').next().unwrap_or("");
+        // Zip de nucleo libretro (fbneo_libretro.so): no es juego.
+        if matches!(ext, "so" | "dll" | "dylib") {
+            es_nucleo = true;
+            continue;
+        }
         let de_entrada = match ext {
             "nes" | "fds" => Some("nes"),
             "gb" | "gbc" => Some("gameboy"),
@@ -297,9 +349,13 @@ fn clasificar_zip(ruta: &Path) -> Clasificacion {
             _ => Clasificacion::Juego("arcade"),
         };
     }
+    if es_nucleo {
+        return Clasificacion::No;
+    }
     match pista_carpeta(ruta) {
         Some(c @ ("arcade" | "neogeo")) => Clasificacion::Juego(c),
-        _ => Clasificacion::Dudoso,
+        // Zip sin ninguna ROM dentro: no es juego, ni dudoso.
+        _ => Clasificacion::No,
     }
 }
 
@@ -543,9 +599,10 @@ mod pruebas {
             clasificar(Path::new("/home/x/PS2/god of war.iso"), &iso, 4_000_000_000),
             Clasificacion::Juego("ps2")
         );
+        // .bin suelto sin pista: cache, no juego ni dudoso.
         assert_eq!(
             clasificar(Path::new("/home/x/descargas/juego.bin"), &[0u8; 64], 10_000_000),
-            Clasificacion::Dudoso
+            Clasificacion::No
         );
         assert_eq!(
             clasificar(Path::new("/home/x/PSX/crash.bin"), &[0u8; 64], 600_000_000),
@@ -555,6 +612,90 @@ mod pruebas {
             clasificar(Path::new("foto.png"), &[0u8; 64], 1000),
             Clasificacion::No
         );
+    }
+
+    #[test]
+    fn dudosos_reales_ya_no_cuentan() {
+        // 615 de los 664 dudosos eran Markdown: .md sin SEGA no es
+        // Genesis ni dudoso.
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/.cargo/registry/src/docs/README.md"),
+                b"# Titulo\n",
+                5000
+            ),
+            Clasificacion::No
+        );
+        // .md con cabecera SEGA si es Genesis.
+        let genesis = cabecera_con(0x100, b"SEGA MEGA DRIVE", 512);
+        assert_eq!(
+            clasificar(Path::new("/home/x/sonic.md"), &genesis, 1024 * 1024),
+            Clasificacion::Juego("genesis")
+        );
+        // 43 eran .bin de cache/navegador sin pista.
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/.cache/firedragon/startupCache/scriptCache.bin"),
+                &[0u8; 64],
+                14_000_000
+            ),
+            Clasificacion::No
+        );
+        // ROMs homebrew sin logo pero en carpeta de su consola.
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/Proyectos/mi-emulador/juegos/gba/Ridge-gba.gba"),
+                &[0u8; 512],
+                29_041_312
+            ),
+            Clasificacion::Juego("gba")
+        );
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/respaldos/juegos/nds/MicroCityNDS.nds"),
+                b"HOMEBREW",
+                224_256
+            ),
+            Clasificacion::Juego("nds")
+        );
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/respaldos/juegos/gameboy/ATV Racing.gbc"),
+                &[0xFFu8; 512],
+                262_144
+            ),
+            Clasificacion::Juego("gameboy")
+        );
+        // La pista mira toda la ruta, no solo la carpeta padre.
+        assert_eq!(
+            clasificar(
+                Path::new("/home/x/PS2/respaldos/god of war.iso"),
+                &cabecera_con(0x8001, b"CD001", 0x9000),
+                4_000_000_000
+            ),
+            Clasificacion::Juego("ps2")
+        );
+    }
+
+    #[test]
+    fn zip_de_nucleo_no_es_juego() {
+        // 3 dudosos eran zip de nucleos libretro.
+        let raiz = dir_temporal("zip-nucleo");
+        let ruta = raiz.join("fbneo.zip");
+        {
+            let archivo = std::fs::File::create(&ruta).unwrap();
+            let mut zip = zip::ZipWriter::new(archivo);
+            zip.start_file(
+                "fbneo_libretro.so",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            use std::io::Write;
+            zip.write_all(b"ELF").unwrap();
+            zip.finish().unwrap();
+        }
+        assert_eq!(clasificar(&ruta, &[], 1000), Clasificacion::No);
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 
     #[test]

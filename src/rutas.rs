@@ -50,15 +50,29 @@ pub fn datos() -> &'static PathBuf {
 }
 
 pub fn en_base(relativa: &str) -> PathBuf {
-    // Los juegos instalados van en Documentos/Oxido/juegos (el
-    // instalador crea esa carpeta); si no existe, junto a la app
-    // como siempre (desarrollo y portable).
-    if let Some(resto) = relativa.strip_prefix("juegos/") {
-        if let Some(documentos) = carpeta_juegos_documentos() {
-            return documentos.join(resto);
-        }
+    ruta_en_base(relativa, carpeta_juegos_documentos(), base())
+}
+
+// Los juegos instalados van en Documentos/Oxido/juegos (el
+// instalador crea esa carpeta); si no existe, junto a la app
+// como siempre (desarrollo y portable). «juegos» exacto tambien
+// redirige: el detector copia a en_base("juegos") y el selector
+// lee en_base("juegos/<consola>"); si no coinciden, no aparece
+// ningun juego.
+fn ruta_en_base(
+    relativa: &str,
+    documentos: Option<PathBuf>,
+    base: &Path,
+) -> PathBuf {
+    let resto = if relativa == "juegos" {
+        Some("")
+    } else {
+        relativa.strip_prefix("juegos/")
+    };
+    if let (Some(resto), Some(documentos)) = (resto, documentos) {
+        return documentos.join(resto);
     }
-    base().join(relativa)
+    base.join(relativa)
 }
 
 // Documentos/Oxido/juegos si el instalador ya la creo.
@@ -170,4 +184,36 @@ pub fn carpeta_personal() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn juegos_exacto_tambien_va_a_documentos() {
+        let documentos = PathBuf::from("/home/x/Documentos/Oxido/juegos");
+        let base = Path::new("/home/x/.local/share/oxido");
+        // El detector usa «juegos» y el selector «juegos/<consola>»:
+        // ambos deben caer en la misma carpeta.
+        assert_eq!(
+            ruta_en_base("juegos", Some(documentos.clone()), base),
+            documentos
+        );
+        assert_eq!(
+            ruta_en_base("juegos/nes", Some(documentos.clone()), base),
+            documentos.join("nes")
+        );
+        // Sin carpeta en Documentos, junto a la app como siempre.
+        assert_eq!(ruta_en_base("juegos", None, base), base.join("juegos"));
+        assert_eq!(
+            ruta_en_base("juegos/nes", None, base),
+            base.join("juegos/nes")
+        );
+        // Otras carpetas no se redirigen.
+        assert_eq!(
+            ruta_en_base("cores", Some(documentos), base),
+            base.join("cores")
+        );
+    }
 }
