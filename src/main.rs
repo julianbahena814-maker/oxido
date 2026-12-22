@@ -2555,10 +2555,81 @@ fn capturar_temas(carpeta: &std::path::Path) -> bool {
     true
 }
 
+// Captura del selector clasico con portada, sin ventana:
+// --capturar-juegos <ruta.png>. Tema Game Boy, consola Game Boy,
+// juego elegido con portada si existe. No toca config ni instancia.
+fn capturar_juegos(ruta: &std::path::Path) -> bool {
+    let consolas = cargar_consolas();
+    let Some(consola) = consolas.iter().find(|c| c.carpeta == "juegos/gameboy") else {
+        return false;
+    };
+    let mut cache = CacheSelector::default();
+    let nombres = cache.juegos(consola.carpeta);
+    if nombres.is_empty() { return false; }
+    let mut juegos: Vec<(String, String)> = nombres.iter()
+        .map(|n| (consola.carpeta.to_string(), n.clone())).collect();
+    ordenar_juegos(&mut juegos, 0, &mut cache, consola.carpeta);
+    // Elegir un juego conocido con portada, si esta.
+    let preferidos = ["tetris", "pokemon", "kirby", "zelda", "mario"];
+    let mut sel = 0usize;
+    for pref in preferidos {
+        if let Some(i) = juegos.iter().position(|(_, n)| {
+            n.to_lowercase().contains(pref)
+                && cache.portada(consola.carpeta, n).is_some()
+        }) { sel = i; break; }
+    }
+    if let Some(indice) = TEMAS.iter().position(|t| t.id == "gameboy") {
+        poner_tema(indice);
+    }
+    let mut buffer = vec![tema().fondo; ANCHO * ALTO];
+    dibujar_fondo(&mut buffer, 1.0);
+    dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, "TUS JUEGOS");
+    dibujar_texto(&mut buffer, 118, 95, 3, tema().texto,
+        &nombre_tarjeta(consola, false).to_uppercase());
+    dibujar_texto(&mut buffer, 760, 95, 2, tema().texto, "ORDEN: ALFABETICO (TAB)");
+    ventana_vintage(&mut buffer, 80, 150, 760, 470, "GAME", true);
+    carpeta_icono(&mut buffer, 120, 190);
+    dibujar_texto(&mut buffer, 200, 200, 3, tema().texto_ventana, "JUEGOS/GAMEBOY");
+    let visibles = 8usize;
+    let inicio = if sel >= visibles { sel + 1 - visibles } else { 0 };
+    for (fila, i) in (inicio..juegos.len().min(inicio + visibles)).enumerate() {
+        let y = 285 + fila as i32 * 38;
+        if i == sel {
+            rectangulo_i(&mut buffer, 110, y - 6, 700, 34, tema().fila_seleccion);
+        }
+        let titulo = juegos[i].1.rsplit_once('.')
+            .map(|(t, _)| t).unwrap_or(&juegos[i].1).to_uppercase();
+        let titulo: String = titulo.chars().take(38).collect();
+        dibujar_texto_i(&mut buffer, 130, y, 3, tema().texto_ventana, &titulo);
+    }
+    if juegos.len() > visibles {
+        dibujar_texto(&mut buffer, 720, 245, 2, tema().texto_ventana,
+            &format!("{}/{}", sel + 1, juegos.len()));
+    }
+    if let Some(img) = cache.portada(consola.carpeta, &juegos[sel].1) {
+        ventana_vintage(&mut buffer, 880, 150, 320, 470, "PORTADA", true);
+        dibujar_imagen(&mut buffer, &img, 1040, 370, 260, None);
+    }
+    dibujar_barra_tareas(&mut buffer,
+        "ENTER JUGAR  CTRL+T TEMAS  CTRL+F FAVORITO  BORRAR VOLVER");
+    scanlines(&mut buffer);
+    let mut img = image::RgbImage::new(ANCHO as u32, ALTO as u32);
+    for (i, px) in buffer.iter().enumerate() {
+        img.put_pixel((i % ANCHO) as u32, (i / ANCHO) as u32,
+            image::Rgb([(px >> 16) as u8, (px >> 8) as u8, *px as u8]));
+    }
+    println!("Captura juegos {} -> {}", juegos[sel].1, ruta.display());
+    img.save(ruta).is_ok()
+}
+
 fn main() {
     // Modo prueba sin ventana: mi-emulador --probar <nucleo> <juego>
     let args: Vec<String> = std::env::args().collect();
     // Capturas del carrusel por tema, sin ventana (README).
+    if args.len() == 3 && args[1] == "--capturar-juegos" {
+        let ok = capturar_juegos(std::path::Path::new(&args[2]));
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if args.len() == 3 && args[1] == "--capturar-temas" {
         let ok = capturar_temas(std::path::Path::new(&args[2]));
         std::process::exit(if ok { 0 } else { 1 });
