@@ -20,6 +20,9 @@ y Atari Jaguar.
 
 - Carrusel vintage con arte pixel de cada consola y 8 temas (tecla `T`,
   o `T` + flechas para cambiar al instante).
+- Sección **Favoritos** a la izquierda del carrusel, con los juegos
+  marcados de cualquier consola (Ctrl+F o Y del mando en el
+  selector; se guardan en favoritos.txt).
 - Selector de juegos con búsqueda al teclear, portadas de caja,
   año/género/desarrollador/jugadores y orden alfabético, aleatorio,
   famosos o multijugador (`Tab`).

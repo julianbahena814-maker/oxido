@@ -304,7 +304,16 @@ fn cargar_consolas() -> Vec<Consola> {
         ("PS Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
         ("Atari Jaguar", "juegos/jaguar", &[("virtualjaguar_libretro", "Virtual Jaguar"), ("mame_libretro", "MAME")]),
     ];
-    let mut lista = Vec::new();
+    // Favoritos va primero, a la izquierda de Game Boy: no es una
+    // consola, es la categoria con los juegos marcados de cualquier
+    // consola (persistidos en favoritos.txt, ver cargar_favoritos).
+    let mut lista = vec![Consola {
+        arte: None,
+        nombre: "Favoritos".to_string(),
+        carpeta: "favoritos",
+        nucleos: Vec::new(),
+        version: String::new(),
+    }];
     for (nombre_consola, carpeta, nucleos) in conocidas {
         let opciones: Vec<NucleoOpcion> = nucleos
             .iter()
@@ -404,17 +413,19 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
     // Columna derecha: teclas de la app
     dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    let app: [(&str, &str); 11] = if ingles {
+    let app: [(&str, &str); 12] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
          ("FLUSH IN-GAME SAVE", "6"), ("CHEATS ON/OFF", "C"), ("HELP", "I"),
          ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
-         ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M")]
+         ("SORT GAMES", "TAB"), ("GAMEPAD REMAP", "M"),
+         ("FAVORITE ON/OFF", "CTRL+F / Y")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
          ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
          ("TRUCOS SI/NO", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
          ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
-         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M")]
+         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR MANDO", "M"),
+         ("FAVORITO SI/NO", "CTRL+F / Y")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
         let y = 228 + i as i32 * 31;
@@ -1077,6 +1088,72 @@ fn listar_juegos(carpeta: &str) -> Vec<String> {
     juegos
 }
 
+// --- Favoritos: juegos marcados de cualquier consola ---
+// Se guardan en favoritos.txt (carpeta de datos, fuera de git), una
+// linea por juego: carpeta<TAB>archivo. Al lanzar desde Favoritos se
+// usa la cadena de nucleos de la consola real de cada juego.
+fn cargar_favoritos() -> Vec<(String, String)> {
+    let mut lista: Vec<(String, String)> = Vec::new();
+    if let Ok(texto) = std::fs::read_to_string(rutas::en_datos("favoritos.txt")) {
+        for linea in texto.lines() {
+            if let Some((carpeta, juego)) = linea.split_once('\t') {
+                let entrada = (carpeta.trim().to_string(), juego.trim().to_string());
+                // Solo entradas que siguen existiendo, sin duplicados.
+                if entrada.0.starts_with("juegos/")
+                    && rutas::en_base(&format!("{}/{}", entrada.0, entrada.1)).is_file()
+                    && !lista.contains(&entrada)
+                {
+                    lista.push(entrada);
+                }
+            }
+        }
+    }
+    lista
+}
+
+fn guardar_favoritos(favoritos: &[(String, String)]) {
+    let texto: String = favoritos
+        .iter()
+        .map(|(c, j)| format!("{c}\t{j}\n"))
+        .collect();
+    let destino = rutas::en_datos("favoritos.txt");
+    let temporal = rutas::en_datos("favoritos.txt.tmp");
+    if std::fs::write(&temporal, texto).is_ok() {
+        std::fs::rename(&temporal, &destino).ok();
+    }
+}
+
+fn es_favorito(favoritos: &[(String, String)], carpeta: &str, juego: &str) -> bool {
+    favoritos.iter().any(|(c, j)| c == carpeta && j == juego)
+}
+
+/// Nombre visible de una tarjeta: Favoritos se traduce, el resto no.
+fn nombre_tarjeta(consola: &Consola, ingles: bool) -> String {
+    if consola.carpeta == "favoritos" && ingles {
+        "Favorites".to_string()
+    } else {
+        consola.nombre.clone()
+    }
+}
+
+/// Juegos del selector como (carpeta real, archivo): en una consola
+/// todos comparten carpeta; en Favoritos cada uno trae la suya.
+fn juegos_de_tarjeta(
+    cache: &mut CacheSelector,
+    consola: &Consola,
+    favoritos: &[(String, String)],
+) -> Vec<(String, String)> {
+    if consola.carpeta == "favoritos" {
+        favoritos.to_vec()
+    } else {
+        cache
+            .juegos(consola.carpeta)
+            .into_iter()
+            .map(|j| (consola.carpeta.to_string(), j))
+            .collect()
+    }
+}
+
 // Corazon y estrella pixel art decorativos
 fn corazon(buffer: &mut [u32], x: i32, y: i32, escala: i32) {
     let filas = ["01100110","11111111","11111111","11111111","01111110","00111100","00011000"];
@@ -1107,12 +1184,16 @@ fn carpeta_icono(buffer: &mut [u32], x: i32, y: i32) {
 }
 
 
-fn filtrar_juegos(todos: &[String], busqueda: &str) -> Vec<String> {
+fn filtrar_juegos(todos: &[(String, String)], busqueda: &str) -> Vec<(String, String)> {
     if busqueda.is_empty() {
         return todos.to_vec();
     }
     let b = busqueda.to_lowercase();
-    todos.iter().filter(|j| j.to_lowercase().contains(&b)).cloned().collect()
+    todos
+        .iter()
+        .filter(|(c, j)| j.to_lowercase().contains(&b) || c.to_lowercase().contains(&b))
+        .cloned()
+        .collect()
 }
 
 fn rutas_portada(carpeta: &str, stem: &str) -> [String; 10] {
@@ -1215,9 +1296,9 @@ const FAMOSOS: &[&str] = &[
     "solitario", "casino", "ruleta", "monopoly", "risk", "clue",
 ];
 
-fn ordenar_juegos(juegos: &mut Vec<String>, modo: u8, cache: &mut CacheSelector) {
+fn ordenar_juegos(juegos: &mut Vec<(String, String)>, modo: u8, cache: &mut CacheSelector) {
     match modo {
-        0 => juegos.sort(),
+        0 => juegos.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0))),
         1 => {
             // Barajar con semilla del reloj, sin crates extra
             let mut semilla = std::time::SystemTime::now()
@@ -1231,21 +1312,24 @@ fn ordenar_juegos(juegos: &mut Vec<String>, modo: u8, cache: &mut CacheSelector)
             }
         }
         2 => {
-            let rango = |nombre: &String| {
+            let rango = |nombre: &str| {
                 let n = nombre.to_lowercase();
                 FAMOSOS.iter().position(|f| n.contains(f)).unwrap_or(usize::MAX)
             };
-            juegos.sort_by(|a, b| rango(a).cmp(&rango(b)).then_with(|| a.cmp(b)));
+            juegos.sort_by(|a, b| {
+                rango(&a.1).cmp(&rango(&b.1)).then_with(|| a.1.cmp(&b.1))
+            });
         }
         _ => {
             // Multijugador primero, segun datos/<titulo>.txt linea 3.
             // Se lee una vez por juego (con cache), no por comparacion.
-            let mut con_jugadores: Vec<(u32, String)> = juegos
+            let mut con_jugadores: Vec<(u32, (String, String))> = juegos
                 .drain(..)
-                .map(|nombre| (cache.jugadores(&nombre), nombre))
+                .map(|entrada| (cache.jugadores(&entrada.1), entrada))
                 .collect();
-            con_jugadores.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-            juegos.extend(con_jugadores.into_iter().map(|(_, nombre)| nombre));
+            con_jugadores
+                .sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1 .1.cmp(&b.1 .1)));
+            juegos.extend(con_jugadores.into_iter().map(|(_, entrada)| entrada));
         }
     }
 }
@@ -1683,8 +1767,8 @@ fn main() {
         );
         println!("Pon los nucleos de tu sistema en esa carpeta y vuelve a abrir.");
     }
-    println!("Nucleos cargados: {}", consolas.len());
-    for c in &consolas {
+    println!("Nucleos cargados: {}", consolas.len() - 1);
+    for c in consolas.iter().skip(1) {
         println!("  {} v{}", c.nombre, c.version);
     }
 
@@ -1716,10 +1800,14 @@ fn main() {
     let mut frames_estable: u32 = 0;
 
     let reloj = std::time::Instant::now();
-    let mut seleccion: usize = 0;
-    let mut desplazamiento: f32 = 0.0;
+    // Favoritos es la tarjeta 0 (a la izquierda); se arranca en la
+    // primera consola de verdad, como antes.
+    let mut seleccion: usize = if consolas.len() > 1 { 1 } else { 0 };
+    let mut desplazamiento: f32 = seleccion as f32;
     let mut en_juegos = false;
-    let mut juegos: Vec<String> = Vec::new();
+    let mut juegos: Vec<(String, String)> = Vec::new();
+    let mut favoritos = cargar_favoritos();
+    println!("Favoritos: {}", favoritos.len());
     let mut juego_sel: usize = 0;
     let mut jugando: Option<juego::Juego> = None;
     let mut ultimo_autoguardado = std::time::Instant::now();
@@ -1727,9 +1815,11 @@ fn main() {
     // Ritmo segun fps del nucleo: proximo instante de correr frame.
     let mut proximo_frame = std::time::Instant::now();
     let mut juego_actual_nombre = String::new();
+    // Consola real del juego en curso (desde Favoritos no es la tarjeta).
+    let mut consola_actual_nombre = String::new();
     let mut trucos_activos = false;
     let mut enter_listo = true;
-    let mut juegos_todos: Vec<String> = Vec::new();
+    let mut juegos_todos: Vec<(String, String)> = Vec::new();
     let mut busqueda = String::new();
     // (clave, imagen): None dentro = ese juego no tiene portada,
     // para no reintentar buscarla en cada frame.
@@ -1952,7 +2042,7 @@ fn main() {
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
                 portada_cache = None;
-                juegos_todos = cache_selector.juegos(c.carpeta);
+                juegos_todos = juegos_de_tarjeta(&mut cache_selector, c, &favoritos);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
@@ -1971,7 +2061,32 @@ fn main() {
                 juego_sel -= 1;
                 blip_menu(540.0);
             }
-            if jugando.is_none() {
+            // Marcar/desmarcar favorito: Ctrl+F o Y del mando. En la
+            // propia seccion Favoritos la lista se refresca al momento.
+            let ctrl = ventana.is_key_down(Key::LeftCtrl) || ventana.is_key_down(Key::RightCtrl);
+            if (ctrl && ventana.is_key_pressed(Key::F, KeyRepeat::No)) || nav.favorito {
+                if let Some((carpeta, juego)) = juegos.get(juego_sel).cloned() {
+                    if es_favorito(&favoritos, &carpeta, &juego) {
+                        favoritos.retain(|(c, j)| !(c == &carpeta && j == &juego));
+                        println!("Favorito quitado: {juego}");
+                    } else {
+                        favoritos.push((carpeta, juego.clone()));
+                        println!("Favorito agregado: {juego}");
+                    }
+                    guardar_favoritos(&favoritos);
+                    blip_menu(990.0);
+                    if consolas[seleccion].carpeta == "favoritos" {
+                        juegos_todos =
+                            juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
+                        ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                        juegos = filtrar_juegos(&juegos_todos, &busqueda);
+                        if juego_sel >= juegos.len() && juego_sel > 0 {
+                            juego_sel -= 1;
+                        }
+                    }
+                }
+            }
+            if jugando.is_none() && !ctrl {
                 let teclas = [
                     (Key::A, 'a'), (Key::B, 'b'), (Key::C, 'c'), (Key::D, 'd'), (Key::E, 'e'),
                     (Key::F, 'f'), (Key::G, 'g'), (Key::H, 'h'), (Key::I, 'i'), (Key::J, 'j'),
@@ -2013,7 +2128,8 @@ fn main() {
             // Izquierda/derecha cambia de consola sin salir del selector
             if jugando.is_none() && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
                 seleccion += 1;
-                juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
+                juegos_todos =
+                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
@@ -2021,7 +2137,8 @@ fn main() {
             }
             if jugando.is_none() && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
                 seleccion -= 1;
-                juegos_todos = cache_selector.juegos(consolas[seleccion].carpeta);
+                juegos_todos =
+                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
                 ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
@@ -2029,8 +2146,13 @@ fn main() {
             }
             if enter_listo && jugando.is_none() && (ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar) {
                 enter_listo = false;
-                if let (Some(c), Some(j)) = (consolas.get(seleccion), juegos.get(juego_sel)) {
-                    let ruta_juego = rutas::en_base(&format!("{}/{j}", c.carpeta));
+                if let Some((carpeta_juego, j)) = juegos.get(juego_sel).cloned() {
+                    // Desde Favoritos, la consola real es la del juego.
+                    let c = consolas
+                        .iter()
+                        .find(|c| c.carpeta == carpeta_juego)
+                        .unwrap_or(&consolas[seleccion]);
+                    let ruta_juego = rutas::en_base(&format!("{carpeta_juego}/{j}"));
                     // Cadena de respaldo: si el nucleo preferido no carga,
                     // se prueba el siguiente y se avisa cual se uso.
                     let mut cargado = None;
@@ -2052,6 +2174,7 @@ fn main() {
                     match cargado {
                         Some(juego_cargado) => {
                             juego_actual_nombre = j.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| j.clone());
+                            consola_actual_nombre = c.nombre.clone();
                             velocidad = 1;
                             trucos_activos = false;
                             menu_ranuras = None;
@@ -2080,9 +2203,7 @@ fn main() {
             if ayuda_en_juego {
                 ventana.set_target_fps(60);
                 dibujar_fondo(&mut buffer, tiempo);
-                if let Some(c) = consolas.get(seleccion) {
-                    dibujar_instrucciones(&mut buffer, &c.nombre, ingles, &mandos);
-                }
+                dibujar_instrucciones(&mut buffer, &consola_actual_nombre, ingles, &mandos);
                 if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
@@ -2359,7 +2480,7 @@ fn main() {
         if en_juegos {
             let consola = &consolas[seleccion];
             dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
-            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, &consola.nombre.to_uppercase());
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, &nombre_tarjeta(consola, ingles).to_uppercase());
             let modo_texto = match modo_orden {
                 0 => if ingles { "SORT: A-Z (TAB)" } else { "ORDEN: ALFABETICO (TAB)" },
                 1 => if ingles { "SORT: RANDOM (TAB)" } else { "ORDEN: AL AZAR (TAB)" },
@@ -2369,11 +2490,21 @@ fn main() {
             dibujar_texto(&mut buffer, 480, 95, 2, tema().texto, modo_texto);
             ventana_vintage(&mut buffer, 80, 150, 760, 470, "GAME", true);
             carpeta_icono(&mut buffer, 120, 190);
-            dibujar_texto(&mut buffer, 200, 200, 3, tema().texto_ventana, consola.carpeta.to_uppercase().as_str());
+            let ruta_texto = if consola.carpeta == "favoritos" {
+                if ingles { "FAVORITES FROM EVERY CONSOLE".to_string() }
+                else { "FAVORITOS DE TODAS LAS CONSOLAS".to_string() }
+            } else {
+                consola.carpeta.to_uppercase()
+            };
+            dibujar_texto(&mut buffer, 200, 200, 3, tema().texto_ventana, &ruta_texto);
             if !busqueda.is_empty() {
                 dibujar_texto(&mut buffer, 130, 245, 2, acento_ventana(), &format!("{}: {}", if ingles { "SEARCH" } else { "BUSCAR" }, busqueda.to_uppercase()));
             }
-            if juegos.is_empty() {
+            if juegos.is_empty() && consola.carpeta == "favoritos" {
+                dibujar_texto(&mut buffer, 130, 300, 3, tema().texto_ventana, if ingles { "NO FAVORITES YET" } else { "SIN FAVORITOS TODAVIA" });
+                dibujar_texto(&mut buffer, 130, 345, 2, tema().texto_ventana, if ingles { "MARK GAMES WITH CTRL+F OR PAD Y" } else { "MARCA JUEGOS CON CTRL+F O LA Y DEL MANDO" });
+                dibujar_texto(&mut buffer, 130, 380, 2, tema().texto_ventana, if ingles { "FROM ANY CONSOLE LIST" } else { "DESDE LA LISTA DE CUALQUIER CONSOLA" });
+            } else if juegos.is_empty() {
                 dibujar_texto(&mut buffer, 130, 300, 3, tema().texto_ventana, if ingles { "NO GAMES YET" } else { "NO HAY JUEGOS TODAVIA" });
                 dibujar_texto(&mut buffer, 130, 345, 2, tema().texto_ventana, if ingles { "PUT YOUR GAMES IN THAT FOLDER" } else { "PON TUS JUEGOS EN ESA CARPETA" });
                 dibujar_texto(&mut buffer, 130, 380, 2, tema().texto_ventana, if ingles { "AND REOPEN THE APP" } else { "Y VUELVE A ABRIR LA APP" });
@@ -2385,17 +2516,34 @@ fn main() {
                     if i == juego_sel {
                         rectangulo_i(&mut buffer, 110, y - 6, 700, 34, tema().fila_seleccion);
                     }
-                    dibujar_texto_i(&mut buffer, 130, y, 3, tema().texto_ventana, &juegos[i].rsplit_once(".").map(|(s, _)| s).unwrap_or(&juegos[i]).to_uppercase());
+                    let (carpeta_juego, nombre_juego) = &juegos[i];
+                    let mut x_texto = 130;
+                    if es_favorito(&favoritos, carpeta_juego, nombre_juego) {
+                        corazon(&mut buffer, 118, y + 2, 2);
+                        x_texto = 142;
+                    }
+                    let mut etiqueta = nombre_juego
+                        .rsplit_once(".")
+                        .map(|(s, _)| s)
+                        .unwrap_or(nombre_juego)
+                        .to_uppercase();
+                    // En Favoritos cada fila dice de que consola es.
+                    if consola.carpeta == "favoritos" {
+                        if let Some(real) = consolas.iter().find(|c| c.carpeta == *carpeta_juego) {
+                            etiqueta = format!("{etiqueta} - {}", real.nombre.to_uppercase());
+                        }
+                    }
+                    dibujar_texto_i(&mut buffer, x_texto, y, 3, tema().texto_ventana, &etiqueta);
                 }
                 if juegos.len() > visibles {
                     dibujar_texto(&mut buffer, 720, 245, 2, tema().texto_ventana, &format!("{}/{}", juego_sel + 1, juegos.len()));
                 }
             }
             let mut dibujo_portada = false;
-            if let Some(j) = juegos.get(juego_sel) {
-                let clave = format!("{}/{j}", consola.carpeta);
+            if let Some((carpeta_juego, j)) = juegos.get(juego_sel) {
+                let clave = format!("{carpeta_juego}/{j}");
                 if portada_cache.as_ref().map(|(k, _)| k) != Some(&clave) {
-                    let img = cache_selector.portada(consola.carpeta, j);
+                    let img = cache_selector.portada(carpeta_juego, j);
                     portada_cache = Some((clave, img));
                 }
                 if let Some((_, Some(img))) = &portada_cache {
@@ -2405,12 +2553,23 @@ fn main() {
                 }
             }
             if !dibujo_portada {
-                if let Some(img) = &consola.arte {
+                // Sin portada: arte de la consola real del juego, o
+                // corazon grande en Favoritos.
+                let arte_real = juegos
+                    .get(juego_sel)
+                    .and_then(|(carpeta_juego, _)| {
+                        consolas.iter().find(|c| c.carpeta == *carpeta_juego)
+                    })
+                    .and_then(|c| c.arte.as_ref())
+                    .or(consola.arte.as_ref());
+                if let Some(img) = arte_real {
                     dibujar_imagen(&mut buffer, img, 1040, 380, 320, None);
+                } else if consola.carpeta == "favoritos" {
+                    corazon(&mut buffer, 1040 - 72, 380 - 63, 18);
                 }
             }
             // Ano y descripcion abajo de la portada
-            if let Some(j) = juegos.get(juego_sel) {
+            if let Some((_, j)) = juegos.get(juego_sel) {
                 let stem = j.rsplit_once('.').map(|(s, _)| s).unwrap_or(j);
                 // El texto vive en la cache: parsear sin leer disco
                 // en cada frame.
@@ -2448,7 +2607,7 @@ fn main() {
                     }
                 }
             }
-            dibujar_barra_tareas(&mut buffer, if ingles { "TYPE TO SEARCH  ENTER PLAY  BACKSPACE BACK  0 LANGUAGE" } else { "ESCRIBE PARA BUSCAR  ENTER JUGAR  BORRAR VOLVER  0 IDIOMA" });
+            dibujar_barra_tareas(&mut buffer, if ingles { "TYPE SEARCH  ENTER PLAY  CTRL+F/Y FAVORITE  BACKSPACE BACK" } else { "ESCRIBE BUSCAR  ENTER JUGAR  CTRL+F/Y FAVORITO  BORRAR VOLVER" });
             if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
@@ -2488,7 +2647,12 @@ fn main() {
         }
         if en_instrucciones {
             if let Some(c) = consolas.get(seleccion) {
-                dibujar_instrucciones(&mut buffer, &c.nombre, ingles, &mandos);
+                let nombre = if c.carpeta == "favoritos" {
+                    nombre_tarjeta(c, ingles)
+                } else {
+                    c.nombre.clone()
+                };
+                dibujar_instrucciones(&mut buffer, &nombre, ingles, &mandos);
             }
             dibujar_barra_tareas(&mut buffer, if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
             if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
@@ -2520,8 +2684,17 @@ fn main() {
                 let sombra = 46.0 + (tiempo * 2.0).sin() * 12.0;
                 elipse(&mut buffer, cx, y + h + 22, 130, 14, 0x000000, sombra as u32);
             }
-            ventana_vintage(&mut buffer, x, y, w, h, &c.nombre.to_uppercase(), activa);
-            if let Some(img) = &c.arte {
+            ventana_vintage(&mut buffer, x, y, w, h, &nombre_tarjeta(c, ingles).to_uppercase(), activa);
+            if c.carpeta == "favoritos" {
+                corazon(&mut buffer, cx - 72, y + h / 2 - 90, 18);
+                estrella(&mut buffer, cx + 44, y + h / 2 - 118, 6);
+                let conteo = format!(
+                    "{} {}",
+                    favoritos.len(),
+                    if ingles { "GAMES" } else { "JUEGOS" }
+                );
+                dibujar_texto_i(&mut buffer, cx - conteo.len() as i32 * 9, y + h / 2 + 52, 3, tema().texto_ventana, &conteo);
+            } else if let Some(img) = &c.arte {
                 dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 8, (228.0 + 32.0 * cerca) as i32, Some((x + 3, y + 30, w - 6, h - 33)));
             } else {
                 dibujar_consola(&mut buffer, cx, y + h / 2 + 20, &c.nombre, activa);

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 pub const A: usize = 8;
 pub const B: usize = 0;
 pub const SELECT: usize = 2;
+pub const Y: usize = 1;
 pub const START: usize = 3;
 
 // (clave en config.txt, nombre para la pantalla) por indice RetroPad.
@@ -191,6 +192,8 @@ pub struct Nav {
     pub volver: bool,
     pub ayuda: bool,
     pub menu: bool,
+    // Y remapeado: marcar/desmarcar favorito en el selector.
+    pub favorito: bool,
 }
 
 pub struct Mandos {
@@ -205,6 +208,7 @@ pub struct Mandos {
     prev_volver: bool,
     prev_ayuda: bool,
     prev_menu: bool,
+    prev_favorito: bool,
     // Direcciones mantenidas y cuando toca repetir cada una.
     prev_direcciones: [bool; 4],
     repetir_en: [Option<Instant>; 4],
@@ -246,6 +250,7 @@ impl Mandos {
             prev_volver: false,
             prev_ayuda: false,
             prev_menu: false,
+            prev_favorito: false,
             prev_direcciones: [false; 4],
             repetir_en: [None; 4],
             prev_crudos: Vec::new(),
@@ -410,6 +415,7 @@ impl Mandos {
         let confirmar = b[A] || b[START];
         let volver = b[B];
         let ayuda = b[SELECT];
+        let favorito = b[Y];
         let nav = Nav {
             arriba: direcciones[0],
             abajo: direcciones[1],
@@ -419,11 +425,13 @@ impl Mandos {
             volver: volver && !self.prev_volver,
             ayuda: ayuda && !self.prev_ayuda,
             menu: menu_pulsado && !self.prev_menu,
+            favorito: favorito && !self.prev_favorito,
         };
         self.prev_confirmar = confirmar;
         self.prev_volver = volver;
         self.prev_ayuda = ayuda;
         self.prev_menu = menu_pulsado;
+        self.prev_favorito = favorito;
         nav
     }
 }
