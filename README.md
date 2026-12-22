@@ -31,7 +31,8 @@ Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlaySt
   respaldo `.bak` y 10 ranuras de save state por juego (`5` guardar,
   `8` cargar, flechas + `Enter`).
 - Velocidad x1/x2/x3 (`1`/`2`/`3`), trucos locales (`C`),
-  instrucciones en pantalla (`I`), español/inglés (`0`).
+  instrucciones en pantalla (`I`, con la sección multijugador:
+  mandos detectados J1-J4), español/inglés (`0`).
 - Juegos en `.zip` se descomprimen en caché como en RetroArch
   (Arcade/MAME recibe el zip tal cual, como pide su núcleo).
 - Rebobinar manteniendo `Borrar` (estados en memoria, limitado según

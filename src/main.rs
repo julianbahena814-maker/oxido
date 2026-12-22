@@ -477,74 +477,139 @@ fn botones_consola(nombre: &str, ingles: bool) -> Vec<(String, String)> {
 }
 
 // Panel de instrucciones de teclas para la consola elegida.
+// Tres columnas con aire (botones de la consola / teclas en el
+// juego / teclas en la app) y, bajo los botones, la seccion
+// multijugador con los mandos detectados (J1-J4). Todo en escala 2
+// con renglones de 26 px: antes las teclas de la app iban en escala
+// 3 sobre renglones de 14 px y se encimaban unas con otras.
 fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos: &mando::Mandos) {
     let t = tema();
     let titulo = if ingles { "CONTROLS" } else { "INSTRUCCIONES" };
-    ventana_vintage(buffer, 140, 80, 1000, 560, titulo, true);
-    dibujar_texto_i(buffer, 180, 130, 4, acento_ventana(), &consola.to_uppercase());
-    let estado_mando = if mandos.jugadores[0].conectado {
-        let nombre: String = mandos.jugadores[0].nombre.chars().take(26).collect();
-        format!("MANDO 1: {}", nombre.to_uppercase())
-    } else if ingles {
-        "GAMEPAD: NONE DETECTED".to_string()
-    } else {
-        "MANDO: NINGUNO DETECTADO".to_string()
-    };
-    dibujar_texto_i(buffer, 660, 140, 2, t.texto_ventana, &estado_mando);
-    // Columna izquierda: botones de la consola
-    dibujar_texto_i(buffer, 180, 185, 3, t.texto_ventana,
-        if ingles { "CONSOLE BUTTONS" } else { "BOTONES DE LA CONSOLA" });
-    for (i, (boton, tecla)) in botones_consola(consola, ingles).iter().enumerate() {
-        let y = 228 + i as i32 * 31;
-        dibujar_texto_i(buffer, 200, y, 3, t.texto_ventana, boton);
-        dibujar_texto_i(buffer, 420, y, 3, acento_ventana(), tecla);
+    ventana_vintage(buffer, 60, 36, 1160, 648, titulo, true);
+    // Nombre original de la consola; baja de escala si es largo
+    // (Super Nintendo Entertainment System) para no salirse.
+    let nombre = consola.to_uppercase();
+    let escala_nombre = if nombre.chars().count() <= 16 { 4 }
+        else if nombre.chars().count() <= 26 { 3 } else { 2 };
+    dibujar_texto_i(buffer, 100, 80, escala_nombre, acento_ventana(), &nombre);
+    // Encabezados de las tres columnas, con su linea divisoria.
+    let encabezados = [
+        (100, if ingles { "CONSOLE BUTTONS" } else { "BOTONES DE LA CONSOLA" }),
+        (510, if ingles { "IN GAME" } else { "EN EL JUEGO" }),
+        (850, if ingles { "IN THE APP" } else { "EN LA APP" }),
+    ];
+    for (x, texto) in encabezados {
+        dibujar_texto_i(buffer, x, 138, 2, t.texto_ventana, texto);
+        rectangulo_i(buffer, x, 160, if x == 100 { 370 } else { 330 }, 2, t.borde_inactivo);
     }
-    // Columna derecha: teclas de la app
-    dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
-        if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
-    // Atajos de la app con su contexto: la M remapea fuera del
-    // juego (carrusel/instrucciones) y silencia dentro del juego.
-    let app: [(&str, &str); 29] = if ingles {
-        [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOT + PHOTO", "5"),
-         ("LOAD SLOT + PHOTO", "8"), ("FLUSH IN-GAME SAVE", "6"),
-         ("CHEATS MENU", "C"), ("HELP", "I"), ("EXIT GAME", "ESC"),
-         ("FULLSCREEN", "F11"), ("LANGUAGE", "0 / F2"),
-         ("SORT GAMES", "TAB"), ("REMAP (CAROUSEL)", "M"),
-         ("FAVORITE ON/OFF", "CTRL+F / Y"),
-         ("FAVORITES / RECENT", "ENTER"), ("THEMES", "CTRL+T"),
+    // Columna izquierda: botones de la consola.
+    let botones = botones_consola(consola, ingles);
+    for (i, (boton, tecla)) in botones.iter().enumerate() {
+        let y = 176 + i as i32 * 26;
+        dibujar_texto_i(buffer, 110, y, 2, t.texto_ventana, boton);
+        dibujar_texto_i(buffer, 285, y, 2, acento_ventana(), tecla);
+    }
+    // Teclas de la app separadas por contexto: la O ordena consolas
+    // en el carrusel y abre opciones del nucleo en el juego, la M
+    // remapea fuera y silencia dentro, la T es tema rapido fuera y
+    // logros dentro. Etiquetas cortas para que accion y tecla nunca
+    // se monten: accion max 18 caracteres, tecla en su columna fija.
+    let en_juego: [(&str, &str); 17] = if ingles {
+        [("SPEED", "1 2 3"), ("SAVE SLOT+PHOTO", "5"),
+         ("LOAD SLOT+PHOTO", "8"), ("FLUSH IN-GAME SAVE", "6"),
+         ("CHEATS MENU", "C"), ("EXIT GAME", "ESC"),
+         ("SCREENSHOT", "9"), ("VOLUME", "- +"),
+         ("MUTE", "M"), ("REWIND (HOLD)", "BACKSPACE"),
+         ("RESTART GAME", "4"), ("NOTES / GUIDE", "N"),
+         ("OCR TRANSLATE", "L"), ("CHALLENGES", "J"),
+         ("ONLINE", "P"), ("CORE OPTIONS", "O"),
+         ("ACHIEVEMENTS RA", "T")]
+    } else {
+        [("VELOCIDAD", "1 2 3"), ("GUARDAR + FOTO", "5"),
+         ("CARGAR + FOTO", "8"), ("GUARDAR INTERNO", "6"),
+         ("TRUCOS (MENU)", "C"), ("SALIR DEL JUEGO", "ESC"),
+         ("CAPTURA", "9"), ("VOLUMEN", "- +"),
+         ("SILENCIO", "M"), ("REBOBINAR (MANTEN)", "BORRAR"),
+         ("REINICIAR JUEGO", "4"), ("NOTAS / GUIA", "N"),
+         ("OCR TRADUCIR", "L"), ("RETOS", "J"),
+         ("ONLINE", "P"), ("OPCIONES NUCLEO", "O"),
+         ("LOGROS RA", "T")]
+    };
+    let en_app: [(&str, &str); 14] = if ingles {
+        [("HELP", "I"), ("FULLSCREEN", "F11"),
+         ("LANGUAGE", "0 / F2"), ("SORT GAMES", "TAB"),
+         ("REMAP GAMEPAD", "M"), ("FAVORITE ON/OFF", "CTRL+F"),
+         ("FAV / RECENT", "ENTER"), ("THEMES", "CTRL+T"),
          ("QUICK THEME", "T+ARROWS"), ("SEARCH ALL 25", "/"),
-         ("SCREENSHOT (GAME)", "9"), ("VOLUME (IN GAME)", "- + M"),
          ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D"),
-         ("REWIND (HOLD)", "BACKSPACE"), ("RESTART GAME", "4"),
-         ("NOTES / GUIDE", "N"), ("OCR TRANSLATE", "L"),
-         ("ACCESSIBILITY", "G"), ("CHALLENGES / ONLINE", "J / P"),
-         ("CORE OPTIONS (GAME)", "O"), ("ACHIEVEMENTS RA (GAME)", "T"),
-         ("CLOUD + COUNTER (CAROUSEL)", "U")]
+         ("ACCESSIBILITY", "G"), ("CLOUD + COUNTER", "U")]
     } else {
-        [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURA+FOTO", "5"),
-         ("CARGAR RANURA+FOTO", "8"), ("GUARDAR INTERNO A DISCO", "6"),
-         ("TRUCOS (MENU)", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
-         ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0 / F2"),
-         ("ORDENAR JUEGOS", "TAB"), ("REMAPEAR (CARRUSEL)", "M"),
-         ("FAVORITO SI/NO", "CTRL+F / Y"),
-         ("FAVORITOS / RECIENTES", "ENTER"), ("TEMAS", "CTRL+T"),
+        [("AYUDA", "I"), ("PANTALLA COMPLETA", "F11"),
+         ("IDIOMA", "0 / F2"), ("ORDENAR JUEGOS", "TAB"),
+         ("REMAPEAR MANDO", "M"), ("FAVORITO SI/NO", "CTRL+F"),
+         ("FAV / RECIENTES", "ENTER"), ("TEMAS", "CTRL+T"),
          ("TEMA RAPIDO", "T+FLECHAS"), ("BUSCAR EN LAS 25", "/"),
-         ("CAPTURA (EN JUEGO)", "9"), ("VOLUMEN (EN JUEGO)", "- + M"),
          ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D"),
-         ("REBOBINAR (MANTEN)", "BORRAR"), ("REINICIAR JUEGO", "4"),
-         ("NOTAS / GUIA", "N"), ("OCR TRADUCIR", "L"),
-         ("ACCESIBILIDAD", "G"), ("RETOS / ONLINE", "J / P"),
-         ("OPCIONES NUCLEO (JUEGO)", "O"), ("LOGROS RA (JUEGO)", "T"),
-         ("NUBE + CONTADOR (CARRUSEL)", "U")]
+         ("ACCESIBILIDAD", "G"), ("NUBE + CONTADOR", "U")]
     };
-    for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 208 + i as i32 * 14;
-        dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
-        dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
+    for (i, (accion, tecla)) in en_juego.iter().enumerate() {
+        let y = 176 + i as i32 * 26;
+        dibujar_texto_i(buffer, 510, y, 2, t.texto_ventana, accion);
+        dibujar_texto_i(buffer, 732, y, 2, acento_ventana(), tecla);
     }
-    dibujar_texto_i(buffer, 180, 595, 2, t.texto_ventana,
-        if ingles { "I CLOSE  M REMAP GAMEPAD  PAD A ENTERS  B BACK" }
-        else { "I CERRAR  M REMAPEAR MANDO  MANDO A ENTRA  B VUELVE" });
+    for (i, (accion, tecla)) in en_app.iter().enumerate() {
+        let y = 176 + i as i32 * 26;
+        dibujar_texto_i(buffer, 850, y, 2, t.texto_ventana, accion);
+        dibujar_texto_i(buffer, 1068, y, 2, acento_ventana(), tecla);
+    }
+    // Seccion multijugador: mandos detectados por jugador (hasta 4,
+    // en orden de conexion). Va bajo los botones de la consola; su
+    // posicion baja segun cuantos botones tenga la consola.
+    let y_multi = 176 + botones.len() as i32 * 26 + 22;
+    let titulo_multi = format!("{} ({}/4)",
+        if ingles { "MULTIPLAYER" } else { "MULTIJUGADOR" },
+        mandos.conectados());
+    dibujar_texto_i(buffer, 100, y_multi, 2, t.texto_ventana, &titulo_multi);
+    rectangulo_i(buffer, 100, y_multi + 22, 370, 2, t.borde_inactivo);
+    for (i, jugador) in mandos.jugadores.iter().enumerate() {
+        let y = y_multi + 38 + i as i32 * 24;
+        let etiqueta = if ingles {
+            format!("PLAYER {}", i + 1)
+        } else {
+            format!("JUGADOR {}", i + 1)
+        };
+        dibujar_texto_i(buffer, 110, y, 2, t.texto_ventana, &etiqueta);
+        if jugador.conectado {
+            let nombre: String = texto_pantalla(&jugador.nombre)
+                .chars().take(15).collect();
+            let nombre = if nombre.trim().is_empty() {
+                if ingles { "DETECTED".to_string() } else { "DETECTADO".to_string() }
+            } else { nombre };
+            dibujar_texto_i(buffer, 285, y, 2, acento_ventana(), &nombre);
+        } else {
+            dibujar_texto_i(buffer, 285, y, 2, t.texto_ventana,
+                if ingles { "NOT DETECTED" } else { "NO DETECTADO" });
+        }
+    }
+    // Notas del multijugador, solo las que caben sin encimarse con
+    // el pie (en consolas con muchos botones puede no caber ninguna;
+    // lo esencial ya va en el pie).
+    let notas: [&str; 4] = if ingles {
+        ["PLUG USB OR BLUETOOTH PADS", "DETECTED AUTOMATICALLY",
+         "KEYBOARD IS ALSO PLAYER 1", "M REMAPS THE BUTTONS"]
+    } else {
+        ["CONECTA MANDOS USB O BLUETOOTH", "SE DETECTAN SOLOS AL ABRIR",
+         "TECLADO TAMBIEN ES JUGADOR 1", "M REMAPEA LOS BOTONES"]
+    };
+    let mut y_nota = y_multi + 38 + 4 * 24 + 14;
+    for nota in notas {
+        if y_nota + 14 > 628 { break; }
+        dibujar_texto_i(buffer, 110, y_nota, 2, t.texto_ventana, nota);
+        y_nota += 26;
+    }
+    dibujar_texto_i(buffer, 100, 648, 2, t.texto_ventana,
+        if ingles { "I CLOSE  M REMAP  KEYBOARD=P1  PAD A ENTERS  B BACK" }
+        else { "I CERRAR  M REMAPEAR  TECLADO=J1  MANDO A ENTRA  B VUELVE" });
 }
 
 // Pantalla de remapeo del mando (tecla M): flechas o cruceta eligen,
