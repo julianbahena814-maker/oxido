@@ -1,11 +1,11 @@
 // Buscador de portadas en Rust: baja la lista de libretro-thumbnails,
 // busca el nombre mas parecido para cada juego y descarga la portada.
 // Uso: cargo run --release --bin buscar_portadas
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-const SISTEMAS: [(&str, &[&str]); 8] = [
+const SISTEMAS: [(&str, &[&str]); 25] = [
     ("gameboy", &["Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color"]),
     ("gba", &["Nintendo_-_Game_Boy_Advance"]),
     ("nes", &["Nintendo_-_Nintendo_Entertainment_System"]),
@@ -14,7 +14,59 @@ const SISTEMAS: [(&str, &[&str]); 8] = [
     ("n64", &["Nintendo_-_Nintendo_64"]),
     ("psx", &["Sony_-_PlayStation"]),
     ("psp", &["Sony_-_PlayStation_Portable"]),
+    ("nds", &["Nintendo_-_Nintendo_DS"]),
+    ("gamecube", &["Nintendo_-_GameCube"]),
+    ("wii", &["Nintendo_-_Wii"]),
+    ("dreamcast", &["Sega_-_Dreamcast"]),
+    ("saturn", &["Sega_-_Saturn"]),
+    // Arcade/MAME: los archivos son nombres cortos (atetris.zip) y las
+    // portadas llevan el titulo completo (Tetris (set 1).png); el titulo
+    // se traduce con el DAT de MAME en titulos_mame().
+    ("arcade", &["MAME", "FBNeo_-_Arcade_Games"]),
+    ("pce", &["NEC_-_PC_Engine_-_TurboGrafx_16"]),
+    ("3ds", &["Nintendo_-_Nintendo_3DS"]),
+    ("atari2600", &["Atari_-_2600"]),
+    ("gamegear", &["Sega_-_Game_Gear"]),
+    ("neogeo", &["SNK_-_Neo_Geo", "MAME", "FBNeo_-_Arcade_Games"]),
+    ("wonderswan", &["Bandai_-_WonderSwan", "Bandai_-_WonderSwan_Color"]),
+    ("ps2", &["Sony_-_PlayStation_2"]),
+    ("xbox", &["Microsoft_-_Xbox"]),
+    ("wiiu", &["Nintendo_-_Wii_U"]),
+    ("vita", &["Sony_-_PlayStation_Vita"]),
+    ("jaguar", &["Atari_-_Jaguar"]),
 ];
+
+// Nombre corto MAME (atetris) -> titulo completo (Tetris (set 1)),
+// segun el DAT de libretro-database. Sin esto Arcade nunca encuentra
+// portada: "atetris" no se parece a "Tetris".
+fn titulos_mame() -> HashMap<String, String> {
+    let mut mapa = HashMap::new();
+    let url = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/mame/MAME.dat";
+    let Some(dat) = curl_texto(url) else { return mapa };
+    let mut titulo = String::new();
+    for linea in dat.lines() {
+        let l = linea.trim();
+        if let Some(resto) = l.strip_prefix("name \"") {
+            if let Some(fin) = resto.find('"') {
+                titulo = resto[..fin].to_string();
+            }
+        } else if let Some(resto) = l.strip_prefix("rom ( name ") {
+            if let Some(corto) = resto.split_whitespace().next() {
+                let corto = corto.trim_end_matches(".zip");
+                if !titulo.is_empty() {
+                    mapa.entry(corto.to_string()).or_insert_with(|| titulo.clone());
+                }
+            }
+        }
+    }
+    mapa
+}
+
+fn imagen_valida(ruta: &str) -> bool {
+    // PNG o JPEG de verdad; un 404 guardado como .png no cuenta.
+    let Ok(bytes) = std::fs::read(ruta) else { return false };
+    bytes.starts_with(&[0x89, b'P', b'N', b'G']) || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+}
 
 fn limpiar(nombre: &str) -> Vec<String> {
     let mut limpio = String::new();
@@ -58,15 +110,15 @@ fn parecido(a: &[String], b: &[String]) -> f32 {
 }
 
 fn curl_texto(url: &str) -> Option<String> {
-    let salida = Command::new("curl").args(["-sL", url]).output().ok()?;
+    let salida = Command::new("curl").args(["-sL", "--max-time", "30", url]).output().ok()?;
     String::from_utf8(salida.stdout).ok()
 }
 
 fn curl_archivo(url: &str, destino: &str) -> bool {
     Command::new("curl")
-        .args(["-sL", "-o", destino, url])
+        .args(["-fsL", "--max-time", "20", "-o", destino, url])
         .status()
-        .map(|s| s.success())
+        .map(|s| s.success() && imagen_valida(destino))
         .unwrap_or(false)
 }
 
@@ -98,15 +150,63 @@ fn portada_wikipedia(titulo: &str, destino: &str) -> bool {
     curl_archivo(&imagen, destino)
 }
 
+
+// Lista Named_Boxarts de un repo sin usar api.github.com: esa API
+// limita a 60 consultas/hora sin cuenta y al acabarse el script no
+// encontraba ninguna portada. Con git (clon sin archivos) no hay limite.
+fn listar_repo(repo: &str) -> Vec<String> {
+    let dir = std::env::temp_dir()
+        .join("oxido-thumbnails")
+        .join(repo);
+    if !dir.join(".git").exists() {
+        std::fs::create_dir_all(dir.parent().unwrap()).ok();
+        let url = format!("https://github.com/libretro-thumbnails/{repo}.git");
+        let ok = Command::new("git")
+            .args([
+                "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
+                &url,
+                &dir.to_string_lossy(),
+            ])
+            .status()
+            .map(|e| e.success())
+            .unwrap_or(false);
+        if !ok {
+            return Vec::new();
+        }
+    }
+    let salida = Command::new("git")
+        .args(["-C", &dir.to_string_lossy(), "ls-tree", "-r", "--name-only", "HEAD"])
+        .output();
+    let Ok(salida) = salida else { return Vec::new() };
+    String::from_utf8_lossy(&salida.stdout)
+        .lines()
+        .filter(|l| l.starts_with("Named_Boxarts/") && l.ends_with(".png"))
+        .map(|l| l.to_string())
+        .collect()
+}
+
 fn main() {
     std::fs::create_dir_all("arte/portadas").ok();
+    let mut mame: Option<HashMap<String, String>> = None;
+    let filtro = std::env::args().nth(1);
     for (carpeta, repos) in SISTEMAS {
+        if let Some(f) = &filtro {
+            if f != carpeta {
+                continue;
+            }
+        }
         let ruta = format!("juegos/{carpeta}");
         let Ok(entradas) = std::fs::read_dir(&ruta) else { continue };
         let juegos: Vec<String> = entradas
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| !n.starts_with('.'))
+            .filter(|n| {
+                let min = n.to_ascii_lowercase();
+                ![".xml", ".txt", ".png", ".jpg", ".jpeg", ".srm", ".state", ".cht"]
+                    .iter()
+                    .any(|e| min.ends_with(e))
+            })
             .collect();
         if juegos.is_empty() {
             continue;
@@ -114,22 +214,12 @@ fn main() {
         // Varias fuentes: repos del sistema y categorias portada, captura, titulo
         let mut portadas: Vec<(String, String)> = Vec::new(); // (repo, ruta)
         for repo in repos {
-            let url = format!(
-                "https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/master?recursive=1"
-            );
-            let Some(json) = curl_texto(&url) else {
+            let lista = listar_repo(repo);
+            if lista.is_empty() {
                 println!("{repo}: no pude consultar portadas");
-                continue;
-            };
-            for categoria in ["Named_Boxarts/"] {
-                for parte in json.split("\"path\": \"") {
-                    if let Some(fin) = parte.find('"') {
-                        let p = &parte[..fin];
-                        if p.starts_with(categoria) && p.ends_with(".png") {
-                            portadas.push((repo.to_string(), p.to_string()));
-                        }
-                    }
-                }
+            }
+            for ruta in lista {
+                portadas.push((repo.to_string(), ruta));
             }
         }
         let nombres: Vec<Vec<String>> = portadas
@@ -144,10 +234,19 @@ fn main() {
         for juego in &juegos {
             let stem = juego.rsplit_once('.').map(|(s, _)| s).unwrap_or(juego);
             let destino = format!("arte/portadas/{stem}.png");
-            if std::path::Path::new(&destino).exists() {
+            if imagen_valida(&destino) {
                 continue;
             }
-            let palabras = limpiar(stem);
+            // Arcade/Neo Geo: traducir nombre corto a titulo completo.
+            let titulo;
+            let buscado: &str = if carpeta == "arcade" || carpeta == "neogeo" {
+                let mapa = mame.get_or_insert_with(titulos_mame);
+                titulo = mapa.get(stem).cloned().unwrap_or_else(|| stem.to_string());
+                &titulo
+            } else {
+                stem
+            };
+            let palabras = limpiar(buscado);
             // Pasada 1 estricta exacta; pasada 2 menos estricta solo si sobra,
             // con candados: numeros iguales y candidato unico sin empate cercano
             let numeros = |v: &[String]| -> Vec<String> {
@@ -156,7 +255,19 @@ fn main() {
             let mut mejor: Option<usize> = None;
             let mut puntaje = 0.0f32;
             let mut segundo = 0.0f32;
+            // Titulo exacto manda: Tetris (set 1), no otra variante.
+            for (i, (_, ruta)) in portadas.iter().enumerate() {
+                let archivo = ruta.rsplit('/').next().unwrap_or(ruta);
+                if archivo.trim_end_matches(".png") == buscado {
+                    mejor = Some(i);
+                    puntaje = 2.0;
+                    break;
+                }
+            }
             for (i, pp) in nombres.iter().enumerate() {
+                if puntaje >= 2.0 {
+                    break;
+                }
                 if numeros(&palabras) != numeros(pp) {
                     continue;
                 }
@@ -199,7 +310,7 @@ fn main() {
                     continue;
                 }
             }
-            tareas.push((juego.clone(), String::new(), destino));
+            tareas.push((buscado.to_string(), String::new(), destino));
         }
 
         // Descargas en paralelo con hilos
@@ -219,7 +330,7 @@ fn main() {
                 if ok {
                     println!("{juego}: portada bajada");
                 } else {
-                    println!("{juego}: error al bajar portada");
+                    println!("{juego}: error al bajar portada [{url}]");
                 }
             }));
         }

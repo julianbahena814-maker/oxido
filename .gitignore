@@ -1,7 +1,37 @@
+# Build y nucleos (binarios externos)
 target/
 cores/
+
+# Juegos, guardados y datos del usuario: nunca al repo
 juegos/
 guardados/
 *.srm
-respaldos/
+*.srm.bak
+*.state
+*.rtc
 config.txt
+respaldos/
+
+# Portadas descargadas y datos generados por los buscadores
+arte/portadas/
+datos/
+titulos/
+trucos/
+
+# Carpetas runtime que crean los nucleos (claves, logs, cache, BIOS/NVRAM)
+cache/
+Cemu/
+Mupen64plus/
+ParallelN64/
+dc/
+vita3k/
+system/*
+!system/README.md
+
+# Respaldos locales de arte y archivos temporales
+arte/respaldo-verde/
+arte/respaldo-hojas/
+arte/respaldo-nano/
+*.bak
+*.log
+oxido.desktop

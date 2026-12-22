@@ -3,18 +3,178 @@ mod juego;
 mod rutas;
 
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
+
+// Blip de menu: tono corto con envolvente, en un hilo para no frenar la
+// interfaz. Solo en menus (nunca dentro del juego, que tiene su audio).
+// Si no hay dispositivo, silencio y ya.
+fn blip_menu(frecuencia: f32) {
+    std::thread::spawn(move || {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let host = cpal::default_host();
+        let Some(dispositivo) = host.default_output_device() else { return };
+        let Ok(config) = dispositivo.default_output_config() else { return };
+        let sr = config.sample_rate().0 as f32;
+        let canales = config.channels() as usize;
+        if sr <= 0.0 || canales == 0 { return; }
+        let total = (sr * 0.07) as usize; // 70 ms
+        let mut pos = 0usize;
+        let mut llenar = move |salida: &mut [f32]| {
+            for frame in salida.chunks_mut(canales) {
+                let v = if pos < total {
+                    let t = pos as f32 / sr;
+                    let env = (1.0 - pos as f32 / total as f32).powi(2);
+                    (2.0 * std::f32::consts::PI * frecuencia * t).sin() * 0.12 * env
+                } else { 0.0 };
+                for m in frame.iter_mut() { *m = v; }
+                pos += 1;
+            }
+        };
+        let config_stream: cpal::StreamConfig = config.into();
+        let stream = dispositivo.build_output_stream(
+            &config_stream,
+            move |salida: &mut [f32], _| llenar(salida),
+            |_| {},
+            None,
+        );
+        if let Ok(stream) = stream {
+            if stream.play().is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(110));
+            }
+        }
+    });
+}
 use std::path::Path;
 
 const ANCHO: usize = 1280;
 const ALTO: usize = 720;
 const FONDO: u32 = 0xf2e3c6;
-const TEXTO: u32 = 0x333a44;
-const ACENTO: u32 = 0xc0392b;
-const SELECCION: u32 = 0x01cdfe;
+
+// ---- Temas ----
+// Cada tema recolorea fondo, rejilla, ventanas, acentos y texto del
+// carrusel y el selector. El arte de consolas y las portadas no se tocan.
+#[derive(Clone, Copy, PartialEq)]
+enum Estilo { Normal, Xp, Cristal, Dark }
+
+struct Tema {
+    estilo: Estilo,
+    id: &'static str,
+    nombre_es: &'static str,
+    nombre_en: &'static str,
+    fondo: u32,
+    rejilla: u32,
+    texto: u32,
+    acento: u32,
+    borde: u32,
+    borde_inactivo: u32,
+    cuerpo: u32,
+    cuerpo_inactivo: u32,
+    barra: u32,
+    barra_inactiva: u32,
+    titulo: u32,
+    boton_x: u32,
+    texto_boton_x: u32,
+    texto_ventana: u32,
+    barra_tareas: u32,
+    fila_seleccion: u32,
+}
+
+const TEMAS: [Tema; 8] = [
+    Tema { // Vintage pastel cafes/amarillos/rojos (el de siempre)
+        estilo: Estilo::Normal, id: "vintage", nombre_es: "VINTAGE PASTEL", nombre_en: "VINTAGE PASTEL",
+        fondo: 0xf2e3c6, rejilla: 0xe6d3ae, texto: 0x333a44, acento: 0xc0392b,
+        borde: 0x2b2118, borde_inactivo: 0x8a7a66, cuerpo: 0xfff6e0,
+        cuerpo_inactivo: 0xf7ead0, barra: 0xf2a007, barra_inactiva: 0xd97b4f,
+        titulo: 0x1a1033, boton_x: 0xe85d26, texto_boton_x: 0xffffff,
+        texto_ventana: 0x2b2118, barra_tareas: 0xd8c8a8, fila_seleccion: 0xf2a007,
+    },
+    Tema { // Oscuro nocturno
+        estilo: Estilo::Normal, id: "oscuro", nombre_es: "OSCURO NOCTURNO", nombre_en: "DARK NIGHT",
+        fondo: 0x141824, rejilla: 0x1e2436, texto: 0xe8e4d8, acento: 0xf2a007,
+        borde: 0x0a0c12, borde_inactivo: 0x3a4258, cuerpo: 0x232a3d,
+        cuerpo_inactivo: 0x1b2130, barra: 0x3a4a7a, barra_inactiva: 0x2a3350,
+        titulo: 0xffffff, boton_x: 0xc0392b, texto_boton_x: 0xffffff,
+        texto_ventana: 0xe8e4d8, barra_tareas: 0x1b2130, fila_seleccion: 0x3a4a7a,
+    },
+    Tema { // Game Boy verde
+        estilo: Estilo::Normal, id: "gameboy", nombre_es: "GAME BOY VERDE", nombre_en: "GAME BOY GREEN",
+        fondo: 0x88c070, rejilla: 0x78b060, texto: 0x081820, acento: 0x346856,
+        borde: 0x081820, borde_inactivo: 0x346856, cuerpo: 0xe0f8d0,
+        cuerpo_inactivo: 0xc8e8b0, barra: 0x346856, barra_inactiva: 0x5a9868,
+        titulo: 0xe0f8d0, boton_x: 0x081820, texto_boton_x: 0xe0f8d0,
+        texto_ventana: 0x081820, barra_tareas: 0x346856, fila_seleccion: 0x88c070,
+    },
+    Tema { // Vaporwave
+        estilo: Estilo::Normal, id: "vaporwave", nombre_es: "VAPORWAVE", nombre_en: "VAPORWAVE",
+        fondo: 0x2a1a4a, rejilla: 0x3d2a6a, texto: 0xf8e8ff, acento: 0xff71ce,
+        borde: 0x12082b, borde_inactivo: 0x5a3d8a, cuerpo: 0x3d2a6a,
+        cuerpo_inactivo: 0x33245c, barra: 0xff71ce, barra_inactiva: 0xb967ff,
+        titulo: 0x2a1a4a, boton_x: 0x01cdfe, texto_boton_x: 0x2a1a4a,
+        texto_ventana: 0xf8e8ff, barra_tareas: 0x241243, fila_seleccion: 0xb967ff,
+    },
+    Tema { // Claro minimalista
+        estilo: Estilo::Normal, id: "claro", nombre_es: "CLARO MINIMALISTA", nombre_en: "LIGHT MINIMAL",
+        fondo: 0xf7f7f5, rejilla: 0xe8e8e4, texto: 0x222222, acento: 0x2563eb,
+        borde: 0xd4d4d0, borde_inactivo: 0xe0e0dc, cuerpo: 0xffffff,
+        cuerpo_inactivo: 0xf2f2f0, barra: 0xe8e8e4, barra_inactiva: 0xdededa,
+        titulo: 0x222222, boton_x: 0xe5e5e0, texto_boton_x: 0x222222,
+        texto_ventana: 0x222222, barra_tareas: 0xffffff, fila_seleccion: 0xdbeafe,
+    },
+    Tema { // Windows XP: colina, cielo, barras azules, START verde
+        estilo: Estilo::Xp, id: "xp", nombre_es: "WINDOWS XP", nombre_en: "WINDOWS XP",
+        fondo: 0x5aa7e8, rejilla: 0x8ec9f2, texto: 0xffffff, acento: 0x1c5fb8,
+        borde: 0x0a3d91, borde_inactivo: 0x7a9cc6, cuerpo: 0xece9d8,
+        cuerpo_inactivo: 0xe4e0cf, barra: 0x245edb, barra_inactiva: 0x8aa8d8,
+        titulo: 0xffffff, boton_x: 0xe97b68, texto_boton_x: 0xffffff,
+        texto_ventana: 0x1a1a1a, barra_tareas: 0x245edb, fila_seleccion: 0x316ac5,
+    },
+    Tema { // Cristal / blur tipo iPhone
+        estilo: Estilo::Cristal, id: "cristal", nombre_es: "CRISTAL BLUR", nombre_en: "GLASS BLUR",
+        fondo: 0x8fb8e8, rejilla: 0xffffff, texto: 0xffffff, acento: 0xffffff,
+        borde: 0xffffff, borde_inactivo: 0xd8e8f8, cuerpo: 0xf4f8ff,
+        cuerpo_inactivo: 0xe8f0fa, barra: 0xffffff, barra_inactiva: 0xe8f0fa,
+        titulo: 0x1c2a3a, boton_x: 0xff5f57, texto_boton_x: 0xffffff,
+        texto_ventana: 0x1c2a3a, barra_tareas: 0xdfeaf6, fila_seleccion: 0xbfe0ff,
+    },
+    Tema { // Cybersigilism: negro con picos cromados plateados
+        estilo: Estilo::Dark, id: "darkfantasy", nombre_es: "CYBERSIGILISM EMO", nombre_en: "CYBERSIGILISM EMO",
+        fondo: 0x000000, rejilla: 0x0a0a0a, texto: 0xffffff, acento: 0xe8e8e8,
+        borde: 0xd9d9d9, borde_inactivo: 0x777777, cuerpo: 0x2e2e2e,
+        cuerpo_inactivo: 0x212121, barra: 0x161616, barra_inactiva: 0x161616,
+        titulo: 0xffffff, boton_x: 0x111111, texto_boton_x: 0xffffff,
+        texto_ventana: 0xffffff, barra_tareas: 0x000000, fila_seleccion: 0x454545,
+    },
+];
+
+static TEMA_ACTUAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn tema() -> &'static Tema {
+    &TEMAS[TEMA_ACTUAL.load(std::sync::atomic::Ordering::Relaxed) % TEMAS.len()]
+}
+
+fn poner_tema(indice: usize) {
+    TEMA_ACTUAL.store(indice % TEMAS.len(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn acento_ventana() -> u32 {
+    match tema().estilo {
+        Estilo::Dark => 0xe8e8e8,
+        _ => tema().acento,
+    }
+}
+
+fn indice_tema_actual() -> usize {
+    TEMA_ACTUAL.load(std::sync::atomic::Ordering::Relaxed) % TEMAS.len()
+}
 
 // Fuente 5x7 sencilla, cada letra son 7 filas de 5 pixeles
 fn glifo(c: char) -> [&'static str; 7] {
-    match c.to_ascii_uppercase() {
+    match c {
+        'Ó' => ["00100","01000","01110","10001","10001","10001","01110"],
+        'x' => ["00000","00000","10001","01010","00100","01010","10001"],
+        'i' => ["00100","00000","01100","00100","00100","00100","01110"],
+        'd' => ["00001","00001","01101","10001","10001","10011","01101"],
+        'o' => ["00000","00000","01110","10001","10001","10001","01110"],
+        _ => match c.to_ascii_uppercase() {
         'A' => ["01110","10001","10001","11111","10001","10001","10001"],
         'B' => ["11110","10001","10001","11110","10001","10001","11110"],
         'C' => ["01110","10001","10000","10000","10000","10001","01110"],
@@ -56,6 +216,7 @@ fn glifo(c: char) -> [&'static str; 7] {
         '/' => ["00001","00001","00010","00100","01000","10000","10000"],
         '>' => ["10000","01000","00100","00010","00100","01000","10000"],
         _ => ["00000","00000","00000","00000","00000","00000","00000"],
+        },
     }
 }
 
@@ -115,18 +276,35 @@ fn cargar_consolas() -> Vec<Consola> {
     // Lista fija: cargar los nucleos solo para leer su nombre dejaba
     // estado interno y luego el juego se caia al cargar de nuevo.
     // Cada consola trae su cadena de respaldo por si el preferido no carga.
-    let conocidas: [(&str, &[(&str, &str)]); 8] = [
-        ("juegos/gameboy", &[("boytacean_libretro", "Boytacean"), ("gambatte_libretro", "Gambatte")]),
-        ("juegos/gba", &[("mgba_libretro", "mGBA")]),
-        ("juegos/nes", &[("rustynes_libretro", "RustyNES"), ("mesen_libretro", "Mesen")]),
-        ("juegos/snes", &[("bsnes_libretro", "bsnes")]),
-        ("juegos/genesis", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
-        ("juegos/n64", &[("mupen64plus_next_libretro", "Mupen64Plus-Next")]),
-        ("juegos/psx", &[("mednafen_psx_libretro", "Beetle PSX")]),
-        ("juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
+    let conocidas: [(&str, &str, &[(&str, &str)]); 25] = [
+        ("Game Boy", "juegos/gameboy", &[("gambatte_libretro", "Gambatte"), ("boytacean_libretro", "Boytacean")]),
+        ("Game Boy Advance", "juegos/gba", &[("mgba_libretro", "mGBA")]),
+        ("Nintendo NES", "juegos/nes", &[("rustynes_libretro", "RustyNES"), ("mesen_libretro", "Mesen")]),
+        ("Super Nintendo", "juegos/snes", &[("bsnes_libretro", "bsnes")]),
+        ("Sega Genesis", "juegos/genesis", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
+        ("Nintendo 64", "juegos/n64", &[("parallel_n64_libretro", "ParaLLEl N64"), ("mupen64plus_next_libretro", "Mupen64Plus-Next")]),
+        ("PlayStation", "juegos/psx", &[("mednafen_psx_libretro", "Beetle PSX")]),
+        ("PSP", "juegos/psp", &[("ppsspp_libretro", "PPSSPP")]),
+        ("Nintendo DS", "juegos/nds", &[("melonds_libretro", "melonDS")]),
+        ("GameCube", "juegos/gamecube", &[("dolphin_libretro", "Dolphin")]),
+        ("Wii", "juegos/wii", &[("dolphin_libretro", "Dolphin")]),
+        ("Dreamcast", "juegos/dreamcast", &[("flycast_libretro", "Flycast")]),
+        ("Sega Saturn", "juegos/saturn", &[("yabause_libretro", "Yabause")]),
+        ("Arcade", "juegos/arcade", &[("mame_libretro", "MAME")]),
+        ("PC Engine", "juegos/pce", &[("mednafen_pce_libretro", "Beetle PCE")]),
+        ("Nintendo 3DS", "juegos/3ds", &[("citra_libretro", "Citra")]),
+        ("Atari 2600", "juegos/atari2600", &[("stella2014_libretro", "Stella")]),
+        ("Game Gear", "juegos/gamegear", &[("genesis_plus_gx_libretro", "Genesis Plus GX")]),
+        ("Neo Geo", "juegos/neogeo", &[("fbneo_libretro", "FinalBurn Neo"), ("mame_libretro", "MAME")]),
+        ("WonderSwan", "juegos/wonderswan", &[("mednafen_wswan_libretro", "Beetle WonderSwan")]),
+        ("PlayStation 2", "juegos/ps2", &[("play_libretro", "Play!")]),
+        ("Xbox", "juegos/xbox", &[("xemu_libretro", "xemu")]),
+        ("Wii U", "juegos/wiiu", &[("cemu_libretro", "Cemu")]),
+        ("PS Vita", "juegos/vita", &[("vita3k_libretro", "Vita3K")]),
+        ("Atari Jaguar", "juegos/jaguar", &[("virtualjaguar_libretro", "Virtual Jaguar"), ("mame_libretro", "MAME")]),
     ];
     let mut lista = Vec::new();
-    for (carpeta, nucleos) in conocidas {
+    for (nombre_consola, carpeta, nucleos) in conocidas {
         let opciones: Vec<NucleoOpcion> = nucleos
             .iter()
             .filter(|(base, _)| {
@@ -134,10 +312,10 @@ fn cargar_consolas() -> Vec<Consola> {
             })
             .map(|(base, nombre)| NucleoOpcion { base, nombre })
             .collect();
-        if let Some(primero) = opciones.first() {
+        if !opciones.is_empty() {
             lista.push(Consola {
-                arte: arte_para(primero.nombre),
-                nombre: primero.nombre.to_string(),
+                arte: arte_para(carpeta),
+                nombre: nombre_consola.to_string(),
                 carpeta,
                 nucleos: opciones,
                 version: String::new(),
@@ -148,17 +326,157 @@ fn cargar_consolas() -> Vec<Consola> {
 }
 
 
+
+// Botones RetroPad que usa cada consola, para el panel de instrucciones.
+// Devuelve (boton, tecla) ya en el idioma elegido.
+fn botones_consola(nombre: &str, ingles: bool) -> Vec<(String, String)> {
+    let n = nombre.to_lowercase();
+    let cruceta = if ingles { "D-PAD" } else { "CRUCETA" };
+    let flechas = if ingles { "ARROWS" } else { "FLECHAS" };
+    let espacio = if ingles { "SPACE" } else { "ESPACIO" };
+    let mut lista: Vec<(String, String)> = vec![
+        (cruceta.into(), flechas.into()),
+        ("A".into(), format!("X / {espacio}")),
+        ("B".into(), "Z".into()),
+    ];
+    // Consolas con botones X/Y
+    let con_xy = ["super nintendo", "genesis", "saturn", "arcade", "neo geo",
+        "nintendo 64", "jaguar", "playstation", "xbox", "wii", "gamecube",
+        "dreamcast", "ps vita", "3ds"];
+    if con_xy.iter().any(|c| n.contains(c)) {
+        lista.push(("X".into(), "S".into()));
+        lista.push(("Y".into(), "A".into()));
+    }
+    // Consolas con L/R
+    let con_lr = ["advance", "super nintendo", "genesis", "saturn", "arcade",
+        "neo geo", "nintendo 64", "jaguar", "playstation", "psp", "ds",
+        "gamecube", "wii", "dreamcast", "3ds", "xbox", "vita"];
+    if con_lr.iter().any(|c| n.contains(c)) {
+        lista.push(("L".into(), "Q".into()));
+        lista.push(("R".into(), "W".into()));
+    }
+    // Consolas con L2/R2
+    let con_l2r2 = ["playstation", "xbox", "wii u", "vita", "3ds"];
+    if con_l2r2.iter().any(|c| n.contains(c)) && !n.contains("psp") {
+        lista.push(("L2".into(), "E".into()));
+        lista.push(("R2".into(), "R".into()));
+    }
+    lista.push(("START".into(), "ENTER".into()));
+    if !n.contains("wonderswan") {
+        lista.push(("SELECT".into(), "SHIFT".into()));
+    }
+    // Analogico: todavia no hay mapeo de teclado
+    let con_analogico = ["nintendo 64", "playstation", "psp", "gamecube",
+        "wii", "dreamcast", "3ds", "xbox", "vita"];
+    if con_analogico.iter().any(|c| n.contains(c)) {
+        lista.push((
+            if ingles { "ANALOG STICK".into() } else { "ANALOGICO".into() },
+            if ingles { "NOT YET".into() } else { "AUN NO".into() },
+        ));
+    }
+    lista
+}
+
+// Panel de instrucciones de teclas para la consola elegida.
+fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool) {
+    let t = tema();
+    let titulo = if ingles { "CONTROLS" } else { "INSTRUCCIONES" };
+    ventana_vintage(buffer, 140, 80, 1000, 560, titulo, true);
+    dibujar_texto_i(buffer, 180, 130, 4, acento_ventana(), &consola.to_uppercase());
+    // Columna izquierda: botones de la consola
+    dibujar_texto_i(buffer, 180, 185, 3, t.texto_ventana,
+        if ingles { "CONSOLE BUTTONS" } else { "BOTONES DE LA CONSOLA" });
+    for (i, (boton, tecla)) in botones_consola(consola, ingles).iter().enumerate() {
+        let y = 230 + i as i32 * 36;
+        dibujar_texto_i(buffer, 200, y, 3, t.texto_ventana, boton);
+        dibujar_texto_i(buffer, 420, y, 3, acento_ventana(), tecla);
+    }
+    // Columna derecha: teclas de la app
+    dibujar_texto_i(buffer, 660, 185, 3, t.texto_ventana,
+        if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
+    let app: [(&str, &str); 10] = if ingles {
+        [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOTS", "5"), ("LOAD SLOTS", "8"),
+         ("FLUSH IN-GAME SAVE", "6"), ("CHEATS ON/OFF", "C"), ("HELP", "I"),
+         ("EXIT GAME", "ESC"), ("FULLSCREEN", "F11"), ("LANGUAGE", "0"),
+         ("SORT GAMES", "TAB")]
+    } else {
+        [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURAS", "5"),
+         ("CARGAR RANURAS", "8"), ("GUARDAR INTERNO A DISCO", "6"),
+         ("TRUCOS SI/NO", "C"), ("AYUDA", "I"), ("SALIR DEL JUEGO", "ESC"),
+         ("PANTALLA COMPLETA", "F11"), ("IDIOMA", "0"),
+         ("ORDENAR JUEGOS", "TAB")]
+    };
+    for (i, (accion, tecla)) in app.iter().enumerate() {
+        let y = 230 + i as i32 * 36;
+        dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
+        dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
+    }
+    dibujar_texto_i(buffer, 180, 595, 2, t.texto_ventana,
+        if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
+}
+
 fn ventana_vintage(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, titulo: &str, activa: bool) {
-    let borde = if activa { 0x2b2118 } else { 0x8a7a66 };
-    let cuerpo = if activa { 0xfff6e0 } else { 0xf7ead0 };
-    let barra = if activa { 0xf2a007 } else { 0xd97b4f };
-    rectangulo_i(buffer, x, y, w, h, borde);
-    rectangulo_i(buffer, x + 3, y + 3, w - 6, h - 6, cuerpo);
-    rectangulo_i(buffer, x + 3, y + 3, w - 6, 26, barra);
-    dibujar_texto_i(buffer, x + 10, y + 8, 2, 0x1a1033, titulo);
-    // boton X vintage
-    rectangulo_i(buffer, x + w - 28, y + 6, 20, 20, 0xe85d26);
-    dibujar_texto_i(buffer, x + w - 22, y + 9, 2, 0xffffff, "X");
+    let t = tema();
+    let borde = if activa { t.borde } else { t.borde_inactivo };
+    let cuerpo = if activa { t.cuerpo } else { t.cuerpo_inactivo };
+    let barra = if activa { t.barra } else { t.barra_inactiva };
+    match t.estilo {
+        Estilo::Xp => {
+            // Sombra, marco azul, barra degradada con brillo, X roja
+            rect_alpha(buffer, x + 6, y + 8, w, h, 0x1a3a5a, 90);
+            rectangulo_i(buffer, x, y, w, h, borde);
+            degradado_v(buffer, x, y, w, 30, if activa { 0x5a9bf5 } else { 0xa8c4e8 },
+                        if activa { 0x1c4fb8 } else { 0x7a9cc6 });
+            rectangulo_i(buffer, x + 2, y + 2, w - 4, 3, 0x9fc4f7);
+            rectangulo_i(buffer, x + 3, y + 30, w - 6, h - 33, cuerpo);
+            dibujar_texto_i(buffer, x + 11, y + 9, 2, 0x1c3a6a, titulo);
+            dibujar_texto_i(buffer, x + 10, y + 8, 2, t.titulo, titulo);
+            degradado_v(buffer, x + w - 30, y + 5, 22, 21, 0xf2a08a, 0xc84a32);
+            rectangulo_i(buffer, x + w - 30, y + 5, 22, 2, 0xffd8c8);
+            dibujar_texto_i(buffer, x + w - 24, y + 8, 2, 0xffffff, "X");
+        }
+        Estilo::Cristal => {
+            // Cristal esmerilado: difumina lo de atras y velo blanco
+            difuminar(buffer, x, y, w, h);
+            rect_alpha(buffer, x, y, w, h, 0xffffff, if activa { 120 } else { 90 });
+            rect_alpha(buffer, x, y, w, 2, 0xffffff, 220);
+            rect_alpha(buffer, x, y + h - 2, w, 2, 0xffffff, 140);
+            rect_alpha(buffer, x, y, 2, h, 0xffffff, 180);
+            rect_alpha(buffer, x + w - 2, y, 2, h, 0xffffff, 140);
+            rect_alpha(buffer, x, y, w, 30, 0xffffff, 90);
+            // Brillo diagonal
+            for i in 0..w.min(220) {
+                rect_alpha(buffer, x + i, y + 2, 2, 26 - i / 12, 0xffffff, 60);
+            }
+            dibujar_texto_i(buffer, x + 12, y + 9, 2, t.titulo, titulo);
+            circulo(buffer, x + w - 20, y + 15, 10, t.boton_x, 230);
+            dibujar_texto_i(buffer, x + w - 26, y + 9, 2, 0xffffff, "X");
+        }
+        Estilo::Dark => {
+            // Cybersigilism: caja negra con marco de picos cromados
+            rectangulo_i(buffer, x, y, w, h, 0x000000);
+            degradado_v(buffer, x + 2, y + 30, w - 4, h - 32,
+                        if activa { 0x383838 } else { 0x2a2a2a },
+                        if activa { 0x1e1e1e } else { 0x181818 });
+            rectangulo_i(buffer, x + 2, y + 2, w - 4, 28, 0x161616);
+            linea_cromo(buffer, x + 2, y + 30, x + w - 2, y + 30, 1);
+            marco_sigil(buffer, x, y, w, h, activa);
+            rectangulo_i(buffer, x + 8, y + 5, (titulo.len() as i32) * 12 + 14, 22, 0x000000);
+            dibujar_texto_i(buffer, x + 16, y + 9, 2, t.titulo, titulo);
+            rectangulo_i(buffer, x + w - 28, y + 6, 20, 20, 0x000000);
+            linea_cromo(buffer, x + w - 28, y + 6, x + w - 8, y + 6, 1);
+            linea_cromo(buffer, x + w - 28, y + 26, x + w - 8, y + 26, 1);
+            dibujar_texto_i(buffer, x + w - 22, y + 9, 2, 0xffffff, "X");
+        }
+        Estilo::Normal => {
+            rectangulo_i(buffer, x, y, w, h, borde);
+            rectangulo_i(buffer, x + 3, y + 3, w - 6, h - 6, cuerpo);
+            rectangulo_i(buffer, x + 3, y + 3, w - 6, 26, barra);
+            dibujar_texto_i(buffer, x + 10, y + 8, 2, t.titulo, titulo);
+            rectangulo_i(buffer, x + w - 28, y + 6, 20, 20, t.boton_x);
+            dibujar_texto_i(buffer, x + w - 22, y + 9, 2, t.texto_boton_x, "X");
+        }
+    }
 }
 
 fn rectangulo_i(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, color: u32) {
@@ -176,6 +494,353 @@ fn dibujar_texto_i(buffer: &mut [u32], x: i32, y: i32, escala: usize, color: u32
         dibujar_texto(buffer, x as usize, y as usize, escala, color, texto);
     }
 }
+// ---- Dibujo por estilo de tema (XP, cristal, dark, calculadora) ----
+fn mezclar_color(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let m = |x: u32, y: u32| (x as f32 + (y as f32 - x as f32) * t) as u32;
+    (m((a >> 16) & 0xff, (b >> 16) & 0xff) << 16)
+        | (m((a >> 8) & 0xff, (b >> 8) & 0xff) << 8)
+        | m(a & 0xff, b & 0xff)
+}
+
+fn pixel(buffer: &mut [u32], x: i32, y: i32, color: u32) {
+    if x >= 0 && y >= 0 && (x as usize) < ANCHO && (y as usize) < ALTO {
+        buffer[y as usize * ANCHO + x as usize] = color;
+    }
+}
+
+fn pixel_alpha(buffer: &mut [u32], x: i32, y: i32, color: u32, alfa: u32) {
+    if x >= 0 && y >= 0 && (x as usize) < ANCHO && (y as usize) < ALTO {
+        let i = y as usize * ANCHO + x as usize;
+        buffer[i] = mezclar_color(buffer[i], color, alfa as f32 / 255.0);
+    }
+}
+
+fn rect_alpha(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, color: u32, alfa: u32) {
+    for y in y0..y0 + h { for x in x0..x0 + w { pixel_alpha(buffer, x, y, color, alfa); } }
+}
+
+fn degradado_v(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32, arriba: u32, abajo: u32) {
+    for dy in 0..h {
+        let c = mezclar_color(arriba, abajo, dy as f32 / h.max(1) as f32);
+        rectangulo_i(buffer, x0, y0 + dy, w, 1, c);
+    }
+}
+
+fn circulo(buffer: &mut [u32], cx: i32, cy: i32, r: i32, color: u32, alfa: u32) {
+    for y in cy - r..=cy + r {
+        for x in cx - r..=cx + r {
+            if (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r {
+                if alfa >= 255 { pixel(buffer, x, y, color); } else { pixel_alpha(buffer, x, y, color, alfa); }
+            }
+        }
+    }
+}
+
+fn elipse(buffer: &mut [u32], cx: i32, cy: i32, rx: i32, ry: i32, color: u32, alfa: u32) {
+    for y in cy - ry..=cy + ry {
+        for x in cx - rx..=cx + rx {
+            let dx = (x - cx) as f32 / rx.max(1) as f32;
+            let dy = (y - cy) as f32 / ry.max(1) as f32;
+            if dx * dx + dy * dy <= 1.0 { pixel_alpha(buffer, x, y, color, alfa); }
+        }
+    }
+}
+
+
+
+
+// ---- Cybersigilism: picos cromados plateados sobre negro ----
+// Linea gruesa con brillo cromado (claro arriba, oscuro abajo).
+fn linea_cromo(buffer: &mut [u32], x0: i32, y0: i32, x1: i32, y1: i32, grosor: i32) {
+    let pasos = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+    for i in 0..=pasos {
+        let x = x0 + (x1 - x0) * i / pasos;
+        let y = y0 + (y1 - y0) * i / pasos;
+        for dy in -grosor..=grosor {
+            for dx in -grosor..=grosor {
+                if dx * dx + dy * dy <= grosor * grosor {
+                    let c = if dy < -grosor / 2 { 0xffffff } else if dy < 0 { 0xe8e8e8 }
+                            else if dy == 0 { 0xa8a8a8 } else { 0x333333 };
+                    pixel(buffer, x + dx, y + dy, c);
+                }
+            }
+        }
+    }
+}
+
+// Pico afilado curvo: dos curvas que se juntan en la punta, con vena central.
+fn pico_cromo(buffer: &mut [u32], bx: i32, by: i32, tx: i32, ty: i32, ancho: i32, curva: i32) {
+    let pasos = 40;
+    let mut prev_l = (bx - ancho, by);
+    let mut prev_r = (bx + ancho, by);
+    let mut prev_c = (bx, by);
+    for i in 1..=pasos {
+        let t = i as f32 / pasos as f32;
+        let cx = bx as f32 + (tx - bx) as f32 * t + curva as f32 * (t * (1.0 - t)) * 2.0;
+        let cy = by as f32 + (ty - by) as f32 * t;
+        let w = ancho as f32 * (1.0 - t).powf(1.4);
+        // perpendicular aproximada
+        let (dx, dy) = ((tx - bx) as f32, (ty - by) as f32);
+        let len = (dx * dx + dy * dy).sqrt().max(1.0);
+        let (px, py) = (-dy / len, dx / len);
+        let l = ((cx + px * w) as i32, (cy + py * w) as i32);
+        let r = ((cx - px * w) as i32, (cy - py * w) as i32);
+        let c = (cx as i32, cy as i32);
+        // relleno entre bordes
+        linea_cromo(buffer, l.0, l.1, r.0, r.1, 1);
+        linea_cromo(buffer, prev_l.0, prev_l.1, l.0, l.1, 2);
+        linea_cromo(buffer, prev_r.0, prev_r.1, r.0, r.1, 2);
+        linea_cromo(buffer, prev_c.0, prev_c.1, c.0, c.1, 1);
+        prev_l = l; prev_r = r; prev_c = c;
+    }
+}
+
+// Marco sigilista: picos pequenos, separados de esquinas/botones/textos.
+// Fluyen por el centro de cada borde, hacia afuera, sin cruzarse.
+fn marco_sigil(buffer: &mut [u32], x: i32, y: i32, w: i32, h: i32, grande: bool) {
+    let largo = if grande { 36 } else { 30 };
+    // Bordes horizontales: solo zona central, lejos de titulo y boton X.
+    let mut px = x + 118;
+    while px < x + w - 118 {
+        pico_cromo(buffer, px, y, px + 12, y - largo, 5, 8);
+        pico_cromo(buffer, px, y + h, px - 12, y + h + largo, 5, -8);
+        px += 230;
+    }
+    // Bordes verticales: solo zona central, lejos de esquinas.
+    let mut py = y + 118;
+    while py < y + h - 118 {
+        pico_cromo(buffer, x, py, x - largo, py + 12, 5, 8);
+        pico_cromo(buffer, x + w, py, x + w + largo, py - 12, 5, -8);
+        py += 250;
+    }
+    // Un picote grande por esquina, hacia afuera en diagonal, sin cruzarse
+    // ni tapar el interior, el titulo o el boton X.
+    for (cx, cy, sx, sy) in [(x, y, -1, -1), (x + w, y, 1, -1), (x, y + h, -1, 1), (x + w, y + h, 1, 1)] {
+        pico_cromo(buffer, cx, cy, cx + sx * 42, cy + sy * 42, 6, sx * 10);
+        circulo(buffer, cx, cy, 3, 0xe8e8e8, 255);
+    }
+    linea_cromo(buffer, x, y, x + w, y, 1);
+    linea_cromo(buffer, x, y + h, x + w, y + h, 1);
+    linea_cromo(buffer, x, y, x, y + h, 1);
+    linea_cromo(buffer, x + w, y, x + w, y + h, 1);
+}
+
+// Estrella cromada de 4 puntas y cruz plateada para el fondo negro.
+fn estrella_cromo(buffer: &mut [u32], cx: i32, cy: i32, r: i32) {
+    pico_cromo(buffer, cx, cy, cx, cy - r, 2, 2);
+    pico_cromo(buffer, cx, cy, cx, cy + r, 2, -2);
+    pico_cromo(buffer, cx, cy, cx - r, cy, 2, 2);
+    pico_cromo(buffer, cx, cy, cx + r, cy, 2, -2);
+    circulo(buffer, cx, cy, 3, 0xffffff, 255);
+}
+
+fn cruz_cromo(buffer: &mut [u32], cx: i32, cy: i32, r: i32) {
+    linea_cromo(buffer, cx, cy - r, cx, cy + r, 2);
+    linea_cromo(buffer, cx - r * 2 / 3, cy - r / 3, cx + r * 2 / 3, cy - r / 3, 2);
+    pico_cromo(buffer, cx, cy - r, cx, cy - r - 7, 2, 2);
+    pico_cromo(buffer, cx, cy + r, cx, cy + r + 7, 2, -2);
+}
+
+
+
+
+
+
+// Blur de caja sobre una region ya dibujada: simula el cristal esmerilado.
+fn difuminar(buffer: &mut [u32], x0: i32, y0: i32, w: i32, h: i32) {
+    let copia = buffer.to_vec();
+    let radio = 9i32;
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            if x < 0 || y < 0 || x as usize >= ANCHO || y as usize >= ALTO { continue; }
+            let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
+            let mut yy = y - radio;
+            while yy <= y + radio {
+                let mut xx = x - radio;
+                while xx <= x + radio {
+                    if xx >= 0 && yy >= 0 && (xx as usize) < ANCHO && (yy as usize) < ALTO {
+                        let p = copia[yy as usize * ANCHO + xx as usize];
+                        r += (p >> 16) & 0xff; g += (p >> 8) & 0xff; b += p & 0xff; n += 1;
+                    }
+                    xx += 6;
+                }
+                yy += 6;
+            }
+            if n > 0 {
+                buffer[y as usize * ANCHO + x as usize] = ((r / n) << 16) | ((g / n) << 8) | (b / n);
+            }
+        }
+    }
+}
+
+fn dibujar_fondo(buffer: &mut [u32], tiempo: f32) {
+    let t = tema();
+    match t.estilo {
+        Estilo::Normal => {
+            for p in buffer.iter_mut() { *p = t.fondo; }
+            let desliza = ((tiempo * 6.0) as i32).rem_euclid(32);
+            let mut x = desliza - 32;
+            while x < ANCHO as i32 { rectangulo_i(buffer, x, 0, 1, ALTO as i32, t.rejilla); x += 32; }
+            let mut y = (desliza / 2) - 32;
+            while y < ALTO as i32 { rectangulo_i(buffer, 0, y, ANCHO as i32, 1, t.rejilla); y += 32; }
+            let flota = (tiempo * 1.6).sin() * 3.0;
+            corazon(buffer, ANCHO as i32 - 180, 35 + flota as i32, 5);
+            corazon(buffer, ANCHO as i32 - 130, 35 - flota as i32, 5);
+            estrella(buffer, ANCHO as i32 - 80, 35 + flota as i32, 5);
+        }
+        Estilo::Xp => {
+            // Cielo azul degradado, sol, nubes y la colina verde clasica
+            degradado_v(buffer, 0, 0, ANCHO as i32, ALTO as i32, 0x3a7bd5, 0xbfe3f7);
+            circulo(buffer, 1120, 110, 90, 0xfff6c8, 70);
+            circulo(buffer, 1120, 110, 45, 0xfffbe0, 200);
+            for (cx, cy, rx) in [(220, 110, 130), (300, 95, 90), (760, 80, 110), (980, 180, 80), (140, 230, 70)] {
+                let cx = ((cx + (tiempo * 9.0) as i32) % (ANCHO as i32 + 320)) - 160;
+                elipse(buffer, cx, cy, rx, 26, 0xffffff, 190);
+                elipse(buffer, cx + 40, cy - 16, rx / 2, 22, 0xffffff, 190);
+            }
+            for x in 0..ANCHO as i32 {
+                let fx = x as f32 / ANCHO as f32;
+                let lejana = 470.0 + 60.0 * (fx - 0.75) * (fx - 0.75) * 4.0 - 40.0 * fx;
+                for y in lejana as i32..ALTO as i32 {
+                    pixel(buffer, x, y, mezclar_color(0x7ab648, 0x4a8a28, (y as f32 - lejana) / 250.0));
+                }
+                let cercana = 560.0 + 130.0 * (fx - 0.25) * (fx - 0.25) * 3.0;
+                for y in cercana as i32..ALTO as i32 {
+                    pixel(buffer, x, y, mezclar_color(0x8fce4e, 0x3f7d1e, (y as f32 - cercana) / 180.0));
+                }
+            }
+        }
+        Estilo::Cristal => {
+            // Degradado suave con manchas de color difusas, tipo fondo de iPhone
+            degradado_v(buffer, 0, 0, ANCHO as i32, ALTO as i32, 0x7fb2e8, 0xc9a8e8);
+            for (i, (cx, cy, r, c)) in [(220, 150, 260, 0xffb3d9), (1060, 130, 300, 0x9fe8ff),
+                                   (640, 620, 340, 0xa8ffd8), (180, 600, 240, 0xffe3a8),
+                                   (1120, 560, 260, 0xd8b3ff)].iter().enumerate() {
+                let deriva = ((tiempo * 0.35 + i as f32 * 1.7).sin() * 18.0) as i32;
+                circulo(buffer, cx + deriva, cy - deriva / 2, *r, *c, 90);
+                circulo(buffer, cx + deriva, cy - deriva / 2, r / 2, *c, 90);
+            }
+        }
+        Estilo::Dark => {
+            // Negro puro, borde cromado fino, picotes en esquinas y
+            // estrellas/cruces, como estaba antes de la imagen de fondo.
+            for p in buffer.iter_mut() { *p = 0x000000; }
+            linea_cromo(buffer, 18, 16, ANCHO as i32 - 18, 16, 1);
+            linea_cromo(buffer, 18, ALTO as i32 - 64, ANCHO as i32 - 18, ALTO as i32 - 64, 1);
+            linea_cromo(buffer, 18, 16, 18, ALTO as i32 - 64, 1);
+            linea_cromo(buffer, ANCHO as i32 - 18, 16, ANCHO as i32 - 18, ALTO as i32 - 64, 1);
+            for (cx, cy, sx, sy) in [(18, 16, -1, -1), (ANCHO as i32 - 18, 16, 1, -1),
+                                     (18, ALTO as i32 - 64, -1, 1), (ANCHO as i32 - 18, ALTO as i32 - 64, 1, 1)] {
+                pico_cromo(buffer, cx, cy, cx + sx * 46, cy + sy * 46, 6, sx * 10);
+            }
+            let mut px = 150;
+            while px < ANCHO as i32 - 150 {
+                pico_cromo(buffer, px, 16, px + 10, -14, 5, 8);
+                pico_cromo(buffer, px, ALTO as i32 - 64, px - 10, ALTO as i32 - 94, 5, -8);
+                px += 430;
+            }
+            let mut py = 170;
+            while py < ALTO as i32 - 170 {
+                pico_cromo(buffer, 18, py, -14, py + 12, 5, 8);
+                pico_cromo(buffer, ANCHO as i32 - 18, py, ANCHO as i32 + 14, py - 12, 5, -8);
+                py += 430;
+            }
+            for (i, (cx, cy, r)) in [(92, 560, 16), (1190, 170, 18), (1150, 560, 15), (640, 62, 13)].iter().enumerate() {
+                let pulso = ((tiempo * 1.8 + i as f32 * 1.9).sin() * 2.5) as i32;
+                estrella_cromo(buffer, *cx, *cy, (r + pulso).max(8));
+            }
+            for (i, (cx, cy, r)) in [(62, 380, 17), (1218, 380, 17), (420, 640, 13), (880, 58, 12)].iter().enumerate() {
+                let pulso = ((tiempo * 1.4 + i as f32 * 2.3).sin() * 2.0) as i32;
+                cruz_cromo(buffer, *cx, *cy, (r + pulso).max(9));
+            }
+        }
+    }
+}
+
+fn dibujar_barra_tareas(buffer: &mut [u32], texto: &str) {
+    let t = tema();
+    let y0 = ALTO as i32 - 48;
+    // Fondo del pie segun tema, sin picos encima de los botones.
+    match t.estilo {
+        Estilo::Xp => {
+            degradado_v(buffer, 0, y0, ANCHO as i32, 48, 0x3c81f0, 0x1c4fb8);
+            rectangulo_i(buffer, 0, y0, ANCHO as i32, 2, 0x7fb0f7);
+        }
+        Estilo::Cristal => {
+            difuminar(buffer, 0, y0, ANCHO as i32, 48);
+            rect_alpha(buffer, 0, y0, ANCHO as i32, 48, 0xffffff, 140);
+            rect_alpha(buffer, 0, y0, ANCHO as i32, 2, 0xffffff, 220);
+        }
+        Estilo::Dark => {
+            rectangulo_i(buffer, 0, y0, ANCHO as i32, 48, 0x000000);
+            linea_cromo(buffer, 0, y0, ANCHO as i32, y0, 1);
+        }
+        Estilo::Normal => {
+            rectangulo(buffer, 0, ALTO - 48, ANCHO, 48, t.barra_tareas);
+            rectangulo(buffer, 0, ALTO - 48, ANCHO, 3, t.borde);
+        }
+    }
+    // Boton START en su propia caja.
+    let (start_bg, start_fg) = match t.estilo {
+        Estilo::Xp => (0x3d8a1e, 0xffffff),
+        Estilo::Dark => (0xffffff, 0x000000),
+        Estilo::Cristal => (0xffffff, 0x1c2a3a),
+        Estilo::Normal => (t.barra, t.titulo),
+    };
+    if matches!(t.estilo, Estilo::Xp) {
+        degradado_v(buffer, 14, y0 + 7, 118, 34, 0x7ac74f, 0x3d8a1e);
+    } else {
+        rectangulo_i(buffer, 14, y0 + 7, 118, 34, start_bg);
+    }
+    if matches!(t.estilo, Estilo::Dark) {
+        linea_cromo(buffer, 14, y0 + 7, 132, y0 + 7, 1);
+        linea_cromo(buffer, 14, y0 + 41, 132, y0 + 41, 1);
+    }
+    dibujar_texto_i(buffer, 36, y0 + 16, 2, start_fg, "START");
+    // Cada accion en su cajita separada: [TECLA] Etiqueta.
+    let claves = ["T", "I", "0", "ENTER", "ESC", "TAB", "BORRAR", "BACKSPACE", "FLECHAS", "ARROWS"];
+    let mut x = 148;
+    for segmento in texto.split("  ").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let (clave, etiqueta) = match segmento.split_once(' ') {
+            Some((primera, resto)) if claves.contains(&primera) => (Some(primera), resto),
+            _ if claves.contains(&segmento) => (Some(segmento), ""),
+            _ => (None, segmento),
+        };
+        let ancho_clave = clave.map(|c| c.len() as i32 * 12 + 16).unwrap_or(0);
+        let ancho_etiqueta = if etiqueta.is_empty() { 0 } else { etiqueta.len() as i32 * 12 + 14 };
+        let ancho = ancho_clave + ancho_etiqueta + 10;
+        if x + ancho > ANCHO as i32 - 10 { break; }
+        let (caja_bg, caja_fg, chip_bg, chip_fg) = match t.estilo {
+            Estilo::Dark => (0x000000, 0xffffff, 0xffffff, 0x000000),
+            Estilo::Cristal => (0xffffff, 0x1c2a3a, 0x1c2a3a, 0xffffff),
+            Estilo::Xp => (0x1c4fb8, 0xffffff, 0xffffff, 0x1c4fb8),
+            Estilo::Normal => (t.cuerpo, t.texto, t.barra, t.titulo),
+        };
+        rectangulo_i(buffer, x, y0 + 7, ancho, 34, caja_bg);
+        // Borde de la cajita
+        let borde_caja = match t.estilo {
+            Estilo::Dark => 0xe8e8e8,
+            Estilo::Cristal => 0xffffff,
+            _ => t.borde,
+        };
+        rectangulo_i(buffer, x, y0 + 7, ancho, 2, borde_caja);
+        rectangulo_i(buffer, x, y0 + 39, ancho, 2, borde_caja);
+        rectangulo_i(buffer, x, y0 + 7, 2, 34, borde_caja);
+        rectangulo_i(buffer, x + ancho - 2, y0 + 7, 2, 34, borde_caja);
+        let mut tx = x + 5;
+        if let Some(c) = clave {
+            rectangulo_i(buffer, tx, y0 + 12, ancho_clave, 24, chip_bg);
+            dibujar_texto_i(buffer, tx + 8, y0 + 16, 2, chip_fg, c);
+            tx += ancho_clave + 7;
+        }
+        if !etiqueta.is_empty() {
+            dibujar_texto_i(buffer, tx, y0 + 16, 2, caja_fg, etiqueta);
+        }
+        x += ancho + 14;
+    }
+}
+
 
 // Consola retro en pixel art segun el nombre del nucleo
 fn dibujar_consola(buffer: &mut [u32], cx: i32, cy: i32, nombre: &str, activa: bool) {
@@ -222,36 +887,87 @@ fn scanlines(buffer: &mut [u32]) {
 }
 
 
-struct Imagen { ancho: u32, alto: u32, pixeles: Vec<u8> }
+struct Imagen { ancho: u32, alto: u32, pixeles: Vec<u8>, recorte: (u32, u32, u32, u32) }
 
 fn cargar_imagen(ruta: &Path) -> Option<Imagen> {
     let img = image::open(ruta).ok()?.to_rgba8();
     let (ancho, alto) = img.dimensions();
-    Some(Imagen { ancho, alto, pixeles: img.into_raw() })
+    let pixeles = img.into_raw();
+    let (mut x0, mut y0, mut x1, mut y1) = (ancho, alto, 0u32, 0u32);
+    for y in 0..alto { for x in 0..ancho {
+        if pixeles[((y * ancho + x) * 4 + 3) as usize] >= 16 {
+            x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x + 1); y1 = y1.max(y + 1);
+        }
+    }}
+    let recorte = if x1 > x0 && y1 > y0 { (x0, y0, x1, y1) } else { (0, 0, ancho, alto) };
+    Some(Imagen { ancho, alto, pixeles, recorte })
 }
 
-fn arte_para(nombre: &str) -> Option<Imagen> {
-    let n = nombre.to_lowercase();
-    let archivo = if n.contains("boytacean") || n.contains("gambatte") { "arte/gameboy.png" }
-        else if n.contains("mgba") { "arte/gba.png" }
-        else if n.contains("rustynes") || n.contains("mesen") { "arte/nes.png" }
-        else if n.contains("bsnes") { "arte/snes.png" }
-        else if n.contains("genesis") { "arte/genesis.png" }
-        else if n.contains("mupen") { "arte/n64.png" }
-        else if n.contains("ppsspp") { "arte/psp.png" }
-        else if n.contains("psx") { "arte/psx.png" }
-        else { return None };
-    cargar_imagen(&rutas::en_base(archivo))
+fn arte_para(carpeta: &str) -> Option<Imagen> {
+    // Arte por consola (no por nucleo): Wii y GameCube comparten Dolphin,
+    // Game Gear comparte Genesis Plus GX, etc. Pixel art de Pecas primero;
+    // el arte anterior queda como respaldo sin borrar.
+    let slug = carpeta.strip_prefix("juegos/").unwrap_or(carpeta);
+    let pixel = format!("arte/pixel-{slug}.png");
+    if let Some(img) = cargar_imagen(&rutas::en_base(&pixel)) {
+        return Some(img);
+    }
+    let respaldo = match slug {
+        "arcade" => "arte/mame.png",
+        "psx" => "arte/psx.png",
+        "vita" => "arte/vita.png",
+        otro => return cargar_imagen(&rutas::en_base(&format!("arte/{otro}.png"))),
+    };
+    cargar_imagen(&rutas::en_base(respaldo))
 }
 
-fn dibujar_imagen(buffer: &mut [u32], img: &Imagen, cx: i32, cy: i32, tamano: i32) {
-    let x0 = cx - tamano / 2;
-    let y0 = cy - tamano / 2;
-    for dy in 0..tamano {
-        for dx in 0..tamano {
-            let sx = (dx as u32 * img.ancho / tamano as u32) as usize;
-            let sy = (dy as u32 * img.alto / tamano as u32) as usize;
-            let i = (sy * img.ancho as usize + sx) * 4;
+fn dibujar_imagen(buffer: &mut [u32], img: &Imagen, cx: i32, cy: i32, tamano: i32, recuadro: Option<(i32, i32, i32, i32)>) {
+    // Recorta al contenido real (sin el margen transparente del PNG) y
+    // lo ajusta centrado al area, para que ninguna consola se vea chica.
+    let (rx0, ry0, rx1, ry1) = img.recorte;
+    let (rw, rh) = ((rx1 - rx0) as f32, (ry1 - ry0) as f32);
+    let caja_w = tamano as f32;
+    let caja_h = tamano as f32 * 1.18;
+    let escala = (caja_w / rw).min(caja_h / rh);
+    let dw = (rw * escala) as i32;
+    let dh = (rh * escala) as i32;
+    let x0 = cx - dw / 2;
+    let y0 = cy - dh / 2;
+    // Contraste suave: solo las consolas muy blancas (Wii U, PS Vita, Wii,
+    // Dreamcast, Game Boy) llevan fondo a todo el recuadro de la tarjeta,
+    // apenas un poco mas oscuro que el cuerpo, en temas claros.
+    if let Some((px, py, pw, ph)) = recuadro {
+        let cuerpo = tema().cuerpo;
+        let luminancia = (((cuerpo >> 16) & 0xff) * 3 + ((cuerpo >> 8) & 0xff) * 6 + (cuerpo & 0xff)) / 10;
+        if luminancia > 165 {
+            let (mut suma, mut cuenta, mut blancos) = (0u64, 0u64, 0u64);
+            let mut i = 0usize;
+            while i + 3 < img.pixeles.len() {
+                let (r, g, b, a) = (img.pixeles[i] as u64, img.pixeles[i+1] as u64, img.pixeles[i+2] as u64, img.pixeles[i+3]);
+                if a > 128 {
+                    suma += (r * 3 + g * 6 + b) / 10;
+                    cuenta += 1;
+                    if r > 225 && g > 225 && b > 225 { blancos += 1; }
+                }
+                i += 16;
+            }
+            let muy_blanca = cuenta > 0 && suma / cuenta > 170 && blancos * 100 / cuenta > 30;
+            if muy_blanca {
+                let oscurecer = |c: u32, f: u32| {
+                    let r = ((c >> 16) & 0xff) * f / 100;
+                    let g = ((c >> 8) & 0xff) * f / 100;
+                    let b = (c & 0xff) * f / 100;
+                    (r << 16) | (g << 8) | b
+                };
+                degradado_v(buffer, px, py, pw, ph, oscurecer(cuerpo, 84), oscurecer(cuerpo, 76));
+            }
+        }
+    }
+    for dy in 0..dh {
+        for dx in 0..dw {
+            let sx = rx0 + (dx as f32 / escala) as u32;
+            let sy = ry0 + (dy as f32 / escala) as u32;
+            let i = ((sy.min(img.alto - 1) * img.ancho + sx.min(img.ancho - 1)) * 4) as usize;
             let (r, g, b, a) = (img.pixeles[i] as u32, img.pixeles[i+1] as u32, img.pixeles[i+2] as u32, img.pixeles[i+3] as u32);
             if a < 16 { continue; }
             let x = x0 + dx; let y = y0 + dy;
@@ -274,7 +990,18 @@ fn listar_juegos(carpeta: &str) -> Vec<String> {
             let ruta = e.path();
             if ruta.is_file() {
                 if let Some(nombre_archivo) = ruta.file_name().and_then(|n| n.to_str()) {
-                    if !nombre_archivo.starts_with('.') {
+                    // Fuera metadatos que no son juegos (gamelist.xml
+                    // contaba como juego 61 en Jaguar).
+                    let ext = ruta
+                        .extension()
+                        .map(|e| e.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    let no_es_juego = matches!(
+                        ext.as_str(),
+                        "xml" | "txt" | "md" | "png" | "jpg" | "jpeg" | "gif"
+                            | "srm" | "state" | "bak" | "rtc" | "nfo" | "diz"
+                    );
+                    if !nombre_archivo.starts_with('.') && !no_es_juego {
                         juegos.push(nombre_archivo.to_string());
                     }
                 }
@@ -311,7 +1038,7 @@ fn estrella(buffer: &mut [u32], x: i32, y: i32, escala: i32) {
 fn carpeta_icono(buffer: &mut [u32], x: i32, y: i32) {
     rectangulo_i(buffer, x, y + 8, 64, 44, 0xf2c14e);
     rectangulo_i(buffer, x, y, 28, 12, 0xf2c14e);
-    rectangulo_i(buffer, x, y + 8, 64, 4, 0x2b2118);
+    rectangulo_i(buffer, x, y + 8, 64, 4, tema().borde);
 }
 
 
@@ -493,8 +1220,12 @@ fn limitar_tamano_ventana(ancho: usize, alto: usize, monitor: &Monitor) -> (usiz
 // proxima apertura sale recortada, asi que no se guarda ni se adopta
 // como tamano a restaurar al salir de pantalla completa.
 fn es_tamano_guardable(ancho: usize, alto: usize, monitor: &Monitor) -> bool {
+    // Tampoco un tile alto/angosto de Sway (p. ej. 472x518): la ventana
+    // normal es 16:9 como el buffer, asi que solo se guarda eso.
+    let proporcion = ancho as f32 / alto.max(1) as f32;
     (ancho as f32) < monitor.ancho as f32 * 0.95
         && (alto as f32) < monitor.alto as f32 * 0.95
+        && (1.55..=2.0).contains(&proporcion)
 }
 
 // El tamano de ventana se recuerda entre sesiones en la carpeta de datos.
@@ -512,16 +1243,59 @@ fn leer_config_ventana() -> Option<(usize, usize)> {
         }
     }
     match (ancho, alto) {
-        (Some(a), Some(h)) if a >= 320 && h >= 180 => Some((a, h)),
+        // Ignorar tamanos envenenados que no sean ~16:9 (tiles de Sway).
+        (Some(a), Some(h))
+            if a >= 320 && h >= 180 && (1.55..=2.0).contains(&(a as f32 / h as f32)) =>
+        {
+            Some((a, h))
+        }
         _ => None,
     }
 }
 
+// config.txt guarda varias claves (ancho, alto, tema): al escribir una
+// se conservan las demas.
+fn guardar_clave_config(clave: &str, valor: &str) {
+    let ruta = rutas::en_datos("config.txt");
+    let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+    let mut lineas: Vec<String> = Vec::new();
+    let mut puesta = false;
+    for linea in texto.lines() {
+        if let Some((c, _)) = linea.split_once('=') {
+            if c.trim() == clave {
+                lineas.push(format!("{clave}={valor}"));
+                puesta = true;
+                continue;
+            }
+        }
+        if !linea.trim().is_empty() {
+            lineas.push(linea.to_string());
+        }
+    }
+    if !puesta {
+        lineas.push(format!("{clave}={valor}"));
+    }
+    let _ = std::fs::write(&ruta, lineas.join("\n") + "\n");
+}
+
 fn guardar_config_ventana(ancho: usize, alto: usize) {
-    let _ = std::fs::write(
-        rutas::en_datos("config.txt"),
-        format!("ancho={ancho}\nalto={alto}\n"),
-    );
+    guardar_clave_config("ancho", &ancho.to_string());
+    guardar_clave_config("alto", &alto.to_string());
+}
+
+fn leer_tema_config() -> usize {
+    if let Ok(texto) = std::fs::read_to_string(rutas::en_datos("config.txt")) {
+        for linea in texto.lines() {
+            if let Some((clave, valor)) = linea.split_once('=') {
+                if clave.trim() == "tema" {
+                    if let Some(i) = TEMAS.iter().position(|t| t.id == valor.trim()) {
+                        return i;
+                    }
+                }
+            }
+        }
+    }
+    0
 }
 
 // minifb no tiene pantalla completa nativa: es una ventana sin bordes
@@ -530,10 +1304,11 @@ fn crear_ventana(ancho: usize, alto: usize, pantalla_completa: bool) -> Window {
     let mut opciones = WindowOptions::default();
     opciones.resize = !pantalla_completa;
     opciones.borderless = pantalla_completa;
-    opciones.scale_mode = minifb::ScaleMode::AspectRatioStretch;
+    opciones.scale_mode = if pantalla_completa { minifb::ScaleMode::AspectRatioStretch } else { minifb::ScaleMode::Center };
     let mut ventana =
-        Window::new("Mi Emulador", ancho, alto, opciones).expect("No se pudo abrir la ventana");
+        Window::new("Óxido", ancho, alto, opciones).expect("No se pudo abrir la ventana");
     ventana.set_target_fps(60);
+    // Icono: en Wayland minifb no permite icono en runtime; lo da oxido.desktop
     ventana
 }
 
@@ -542,6 +1317,113 @@ fn centrar_ventana(ventana: &mut Window, monitor: &Monitor, ancho: usize, alto: 
         monitor.x as isize + (monitor.ancho as isize - ancho as isize) / 2,
         monitor.y as isize + (monitor.alto as isize - alto as isize) / 2,
     );
+}
+
+// Numero presionado en la fila superior o en el teclado numerico.
+// Sin teclas F: en la laptop de Julian son brillo/volumen.
+fn numero_presionado(ventana: &Window, n: u8) -> bool {
+    let (arriba, numerico) = match n {
+        0 => (Key::Key0, Key::NumPad0),
+        1 => (Key::Key1, Key::NumPad1),
+        2 => (Key::Key2, Key::NumPad2),
+        3 => (Key::Key3, Key::NumPad3),
+        4 => (Key::Key4, Key::NumPad4),
+        5 => (Key::Key5, Key::NumPad5),
+        6 => (Key::Key6, Key::NumPad6),
+        7 => (Key::Key7, Key::NumPad7),
+        8 => (Key::Key8, Key::NumPad8),
+        9 => (Key::Key9, Key::NumPad9),
+        _ => return false,
+    };
+    ventana.is_key_pressed(arriba, KeyRepeat::No)
+        || ventana.is_key_pressed(numerico, KeyRepeat::No)
+}
+
+// Ranuras de guardado: 10 por juego. La ranura 1 es el .state de
+// siempre (compatibilidad con guardados ya hechos); 2..10 van como
+// <juego>.2.state .. <juego>.10.state en guardados/.
+const RANURAS: usize = 10;
+
+fn ruta_ranura(nombre_juego: &str, ranura: usize) -> String {
+    let archivo = if ranura == 0 {
+        format!("guardados/{nombre_juego}.state")
+    } else {
+        format!("guardados/{nombre_juego}.{}.state", ranura + 1)
+    };
+    rutas::en_datos(&archivo).to_string_lossy().into_owned()
+}
+
+// Fecha corta DD/MM HH:MM (hora de Mexico, UTC-6) de un archivo.
+fn fecha_corta(meta: &std::fs::Metadata) -> String {
+    let Ok(modificado) = meta.modified() else { return String::new() };
+    let Ok(duracion) = modificado.duration_since(std::time::UNIX_EPOCH) else {
+        return String::new();
+    };
+    let secs = duracion.as_secs() as i64 - 6 * 3600;
+    let dias = secs.div_euclid(86400);
+    let resto = secs.rem_euclid(86400);
+    // Civil desde dias (algoritmo de Howard Hinnant).
+    let z = dias + 719468;
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let dia = doy - (153 * mp + 2) / 5 + 1;
+    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{dia:02}/{mes:02} {:02}:{:02}", resto / 3600, (resto % 3600) / 60)
+}
+
+// Menu de ranuras dentro del juego (pausa): guardar o cargar.
+fn dibujar_ranuras(
+    buffer: &mut [u32],
+    nombre_juego: &str,
+    guardar: bool,
+    sel: usize,
+    confirmar: bool,
+    ingles: bool,
+) {
+    let t = tema();
+    let titulo = match (guardar, ingles) {
+        (true, false) => "GUARDAR PARTIDA",
+        (true, true) => "SAVE STATE",
+        (false, false) => "CARGAR PARTIDA",
+        (false, true) => "LOAD STATE",
+    };
+    ventana_vintage(buffer, 290, 60, 700, 600, titulo, true);
+    let nombre: String = nombre_juego.chars().take(34).collect();
+    dibujar_texto_i(buffer, 330, 105, 3, acento_ventana(), &nombre.to_uppercase());
+    for i in 0..RANURAS {
+        let y = 150 + i as i32 * 40;
+        if i == sel {
+            rectangulo_i(buffer, 320, y - 7, 640, 36, t.fila_seleccion);
+        }
+        let meta = std::fs::metadata(ruta_ranura(nombre_juego, i)).ok()
+            .filter(|m| m.len() > 0);
+        let estado = match &meta {
+            Some(m) => format!(
+                "{}  {} KB  {}",
+                if ingles { "USED" } else { "OCUPADA" },
+                (m.len() + 1023) / 1024,
+                fecha_corta(m)
+            ),
+            None => if ingles { "EMPTY".into() } else { "VACIA".into() },
+        };
+        dibujar_texto_i(buffer, 345, y, 3, t.texto_ventana,
+            &format!("{} {}", if i == sel { ">" } else { " " }, i + 1));
+        dibujar_texto_i(buffer, 450, y, 3, t.texto_ventana, &estado);
+    }
+    let pie = if confirmar {
+        if ingles { "ENTER AGAIN TO REPLACE" } else { "ENTER OTRA VEZ PARA REEMPLAZAR" }
+    } else if ingles {
+        "ARROWS PICK  ENTER OK  TAB SAVE/LOAD  ESC CLOSE"
+    } else {
+        "FLECHAS ELEGIR  ENTER OK  TAB GUARDAR/CARGAR"
+    };
+    dibujar_texto_i(buffer, 330, 575, 2, acento_ventana(), pie);
+    if !confirmar && !ingles {
+        dibujar_texto_i(buffer, 330, 605, 2, t.texto_ventana,
+            "NUMERO ELIGE DIRECTO  ESC CERRAR");
+    }
 }
 
 fn main() {
@@ -558,6 +1440,109 @@ fn main() {
                 }
             }
             Err(e) => println!("ERROR {e}"),
+        }
+        return;
+    }
+    // Modo prueba de guardado: --probar-guardado <nucleo> <juego> <ruta.state> [frames]
+    if args.len() >= 5 && args[1] == "--probar-guardado" {
+        let frames: u32 = args.get(5).and_then(|v| v.parse().ok()).unwrap_or(120);
+        match juego::Juego::cargar(&args[2], &args[3]) {
+            Ok(j) => {
+                for _ in 0..frames { j.correr_frame(); }
+                let g1 = j.guardar_estado(&args[4]);
+                let tam = std::fs::metadata(&args[4]).map(|m| m.len()).unwrap_or(0);
+                for _ in 0..frames { j.correr_frame(); }
+                let c1 = j.cargar_estado(&args[4]);
+                for _ in 0..10 { j.correr_frame(); }
+                let ruta2 = format!("{}.2", args[4]);
+                let g2 = j.guardar_estado(&ruta2);
+                let c2 = j.cargar_estado(&ruta2);
+                for _ in 0..10 { j.correr_frame(); }
+                let frame = juego::FRAME.lock().unwrap();
+                let fr = match &*frame { Some(f) => format!("{}x{}", f.ancho, f.alto), None => "SIN_FRAME".into() };
+                if g1 && c1 && g2 && c2 && tam > 0 {
+                    println!("GUARDADO_OK tam={tam} frame={fr}");
+                } else {
+                    println!("GUARDADO_FALLO guardar={g1} cargar={c1} guardar2={g2} cargar2={c2} tam={tam} frame={fr}");
+                }
+            }
+            Err(e) => println!("GUARDADO_ERROR {e}"),
+        }
+        return;
+    }
+    // Cargar un guardado en proceso nuevo: --cargar-guardado <nucleo> <juego> <ruta.state>
+    if args.len() == 5 && args[1] == "--cargar-guardado" {
+        match juego::Juego::cargar(&args[2], &args[3]) {
+            Ok(j) => {
+                for _ in 0..30 { j.correr_frame(); }
+                let c = j.cargar_estado(&args[4]);
+                for _ in 0..60 { j.correr_frame(); }
+                let frame = juego::FRAME.lock().unwrap();
+                let fr = match &*frame { Some(f) => format!("{}x{}", f.ancho, f.alto), None => "SIN_FRAME".into() };
+                println!("{}", if c { format!("CARGA_OK frame={fr}") } else { format!("CARGA_FALLO frame={fr}") });
+            }
+            Err(e) => println!("CARGA_ERROR {e}"),
+        }
+        return;
+    }
+    // Prueba de guardado interno: --probar-sram <nucleo> <juego> [frames] [marcar]
+    if args.len() >= 4 && args[1] == "--probar-sram" {
+        let frames: u32 = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(120);
+        let marcar = args.iter().any(|a| a == "marcar");
+        match juego::Juego::cargar(&args[2], &args[3]) {
+            Ok(j) => {
+                for _ in 0..frames { j.correr_frame(); }
+                if marcar {
+                    println!("Marcar SRAM: {}", j.marcar_sram_prueba());
+                }
+                let (tam, hash) = j.info_sram();
+                let ruta = j.ruta_srm().display().to_string();
+                let frame = juego::FRAME.lock().unwrap();
+                let fr = match &*frame { Some(f) => format!("{}x{}", f.ancho, f.alto), None => "SIN_FRAME".into() };
+                drop(frame);
+                // Al soltar el juego, Drop escribe el .srm.
+                drop(j);
+                let archivo = std::fs::metadata(&ruta).map(|m| m.len()).unwrap_or(0);
+                println!("SRAM_OK tam={tam} checksum={hash:016x} archivo={archivo} ruta={ruta} frame={fr}");
+            }
+            Err(e) => println!("SRAM_ERROR {e}"),
+        }
+        return;
+    }
+    // Captura headless: --capturar <nucleo> <juego> <frames> <salida.ppm> [auto-a]
+    if args.len() >= 6 && args[1] == "--capturar" {
+        let frames: u32 = args[4].parse().unwrap_or(120);
+        let auto_a = args.iter().any(|a| a == "auto-a");
+        let auto_start = args.iter().any(|a| a == "auto-start");
+        match juego::Juego::cargar(&args[2], &args[3]) {
+            Ok(j) => {
+                for i in 0..frames {
+                    if auto_a {
+                        // Pulsar A cada segundo para avanzar dialogos.
+                        juego::BOTONES.lock().unwrap()[8] = i % 60 < 10; // A libretro = 8
+                    }
+                    if auto_start {
+                        juego::BOTONES.lock().unwrap()[3] = i % 60 < 10; // Start libretro = 3
+                    }
+                    j.correr_frame();
+                }
+                juego::BOTONES.lock().unwrap()[8] = false;
+                juego::BOTONES.lock().unwrap()[3] = false;
+                let (va, vl, pitch, formato) = *juego::ULTIMO_VIDEO.lock().unwrap();
+                let frame = juego::FRAME.lock().unwrap();
+                match &*frame {
+                    Some(f) => {
+                        let mut ppm = format!("P6\n{} {}\n255\n", f.ancho, f.alto).into_bytes();
+                        for px in &f.pixeles {
+                            ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+                        }
+                        std::fs::write(&args[5], ppm).ok();
+                        println!("CAPTURA_OK {}x{} pitch={pitch} formato={formato} video={va}x{vl} -> {}", f.ancho, f.alto, args[5]);
+                    }
+                    None => println!("CAPTURA_SIN_FRAME pitch={pitch} formato={formato}"),
+                }
+            }
+            Err(e) => println!("CAPTURA_ERROR {e}"),
         }
         return;
     }
@@ -595,18 +1580,20 @@ fn main() {
         monitor.ancho, monitor.alto, ventana_ancho, ventana_alto
     );
     let mut buffer = vec![FONDO; ANCHO * ALTO];
-    let mut ventana = crear_ventana(ventana_ancho, ventana_alto, false);
-    centrar_ventana(&mut ventana, &monitor, ventana_ancho, ventana_alto);
-    let mut pantalla_completa = false;
+    let mut ventana = crear_ventana(monitor.ancho, monitor.alto, true);
+    ventana.set_position(monitor.x as isize, monitor.y as isize);
+    let mut pantalla_completa = true;
     let mut tamano_estable = (ventana_ancho, ventana_alto);
     let mut frames_estable: u32 = 0;
 
+    let reloj = std::time::Instant::now();
     let mut seleccion: usize = 0;
     let mut desplazamiento: f32 = 0.0;
     let mut en_juegos = false;
     let mut juegos: Vec<String> = Vec::new();
     let mut juego_sel: usize = 0;
     let mut jugando: Option<juego::Juego> = None;
+    let mut ultimo_autoguardado = std::time::Instant::now();
     let mut velocidad: u32 = 1;
     let mut juego_actual_nombre = String::new();
     let mut trucos_activos = false;
@@ -616,7 +1603,19 @@ fn main() {
     let mut portada_cache: Option<(String, Imagen)> = None;
     let mut modo_orden: u8 = 0; // 0 alfabetico, 1 al azar, 2 famosos
     let mut ingles = false;
-    while ventana.is_open() && (en_juegos || !ventana.is_key_down(Key::Escape)) {
+    poner_tema(leer_tema_config());
+    let mut en_temas = false;
+    let mut tema_sel = indice_tema_actual();
+    let mut tema_previo = indice_tema_actual();
+    let mut t_con_flecha = false;
+    let mut en_instrucciones = false;
+    let mut ayuda_en_juego = false;
+    let mut aviso_en_juego: Option<(String, std::time::Instant)> = None;
+    // Menu de ranuras: Some(true) guardar, Some(false) cargar.
+    let mut menu_ranuras: Option<bool> = None;
+    let mut ranura_sel: usize = 0;
+    let mut confirmar_reemplazo = false;
+    while ventana.is_open() && (en_juegos || en_temas || en_instrucciones || !ventana.is_key_down(Key::Escape)) {
         // F11 alterna pantalla completa recreando la ventana
         if ventana.is_key_pressed(Key::F11, KeyRepeat::No) {
             if pantalla_completa {
@@ -653,19 +1652,93 @@ fn main() {
                 frames_estable = 0;
             }
         }
-        if ventana.is_key_pressed(Key::F2, KeyRepeat::No) || ventana.is_key_pressed(Key::Key0, KeyRepeat::No) {
+        if jugando.is_none() && (ventana.is_key_pressed(Key::F2, KeyRepeat::No) || numero_presionado(&ventana, 0)) {
             ingles = !ingles;
         }
-        if !en_juegos && jugando.is_none() && ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && seleccion + 1 < consolas.len() {
-            seleccion += 1;
+        // Apartado de temas: T desde el carrusel. Flechas eligen con
+        // vista previa en vivo, Enter aplica y guarda, Borrar/Escape
+        // vuelve sin aplicar.
+        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none()
+            && ventana.is_key_pressed(Key::I, KeyRepeat::No)
+        {
+            en_instrucciones = true;
+        } else if en_instrucciones
+            && (ventana.is_key_pressed(Key::I, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No))
+        {
+            en_instrucciones = false;
         }
-        if !en_juegos && jugando.is_none() && ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && seleccion > 0 {
+        // T + flechas: cambia tema al instante. T sola (al soltar, sin
+        // flecha) abre el panel de temas.
+        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && ventana.is_key_down(Key::T) {
+            if ventana.is_key_pressed(Key::Right, KeyRepeat::No) {
+                t_con_flecha = true;
+                let i = (indice_tema_actual() + 1) % TEMAS.len();
+                poner_tema(i);
+                guardar_clave_config("tema", TEMAS[i].id);
+            }
+            if ventana.is_key_pressed(Key::Left, KeyRepeat::No) {
+                t_con_flecha = true;
+                let i = (indice_tema_actual() + TEMAS.len() - 1) % TEMAS.len();
+                poner_tema(i);
+                guardar_clave_config("tema", TEMAS[i].id);
+            }
+        }
+        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none()
+            && ventana.is_key_released(Key::T)
+        {
+            if !t_con_flecha {
+                en_temas = true;
+                tema_sel = indice_tema_actual();
+                tema_previo = indice_tema_actual();
+            }
+            t_con_flecha = false;
+        }
+        if en_temas {
+            if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) && tema_sel + 1 < TEMAS.len() {
+                tema_sel += 1;
+                poner_tema(tema_sel);
+            }
+            if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) && tema_sel > 0 {
+                tema_sel -= 1;
+                poner_tema(tema_sel);
+            }
+            if ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && tema_sel + 1 < TEMAS.len() {
+                tema_sel += 1;
+                poner_tema(tema_sel);
+            }
+            if ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && tema_sel > 0 {
+                tema_sel -= 1;
+                poner_tema(tema_sel);
+            }
+            if ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                || ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+            {
+                poner_tema(tema_previo);
+                en_temas = false;
+            }
+        }
+        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && !ventana.is_key_down(Key::T) && ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) && seleccion + 1 < consolas.len() {
+            seleccion += 1;
+            blip_menu(660.0);
+        }
+        if !en_juegos && !en_temas && !en_instrucciones && jugando.is_none() && !ventana.is_key_down(Key::T) && ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) && seleccion > 0 {
             seleccion -= 1;
+            blip_menu(560.0);
         }
         if !ventana.is_key_down(Key::Enter) {
             enter_listo = true;
         }
-        if enter_listo && !en_juegos && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+        if enter_listo && en_temas && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+            enter_listo = false;
+            poner_tema(tema_sel);
+            guardar_clave_config("tema", TEMAS[tema_sel].id);
+            tema_previo = tema_sel;
+            en_temas = false;
+            println!("Tema aplicado: {}", TEMAS[tema_sel].id);
+        }
+        if enter_listo && !en_juegos && !en_temas && !en_instrucciones && ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
             enter_listo = false;
             if let Some(c) = consolas.get(seleccion) {
                 juegos_todos = listar_juegos(c.carpeta);
@@ -674,15 +1747,18 @@ fn main() {
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
                 en_juegos = true;
+                blip_menu(880.0);
                 println!("Abriendo juegos de {}: {}", c.nombre, juegos.len());
             }
         }
-        if en_juegos {
+        if en_juegos && jugando.is_none() {
             if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) && juego_sel + 1 < juegos.len() {
                 juego_sel += 1;
+                blip_menu(620.0);
             }
             if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) && juego_sel > 0 {
                 juego_sel -= 1;
+                blip_menu(540.0);
             }
             if jugando.is_none() {
                 let teclas = [
@@ -763,6 +1839,8 @@ fn main() {
                             juego_actual_nombre = j.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| j.clone());
                             velocidad = 1;
                             trucos_activos = false;
+                            menu_ranuras = None;
+                            confirmar_reemplazo = false;
                             jugando = Some(juego_cargado);
                         }
                         None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
@@ -772,52 +1850,168 @@ fn main() {
         }
         // Deslizamiento suave hacia la consola elegida
         let objetivo = seleccion as f32;
-        desplazamiento += (objetivo - desplazamiento) * 0.18;
+        desplazamiento += (objetivo - desplazamiento) * 0.16;
+        if (objetivo - desplazamiento).abs() < 0.001 { desplazamiento = objetivo; }
+        let tiempo = reloj.elapsed().as_secs_f32();
 
-        // Fondo minimalista pastel con rejilla suave, como la referencia
-        for p in buffer.iter_mut() { *p = 0xf2e3c6; }
-        for x in (0..ANCHO).step_by(32) {
-            rectangulo(&mut buffer, x, 0, 1, ALTO, 0xe6d3ae);
-        }
-        for y in (0..ALTO).step_by(32) {
-            rectangulo(&mut buffer, 0, y, ANCHO, 1, 0xe6d3ae);
-        }
-        corazon(&mut buffer, ANCHO as i32 - 180, 35, 5);
-        corazon(&mut buffer, ANCHO as i32 - 130, 35, 5);
-        estrella(&mut buffer, ANCHO as i32 - 80, 35, 5);
+        dibujar_fondo(&mut buffer, tiempo);
         if let Some(juego_actual) = &jugando {
+            // Ayuda dentro del juego con I: pausa y panel sin cerrar el juego.
+            if ventana.is_key_pressed(Key::I, KeyRepeat::No) {
+                ayuda_en_juego = !ayuda_en_juego;
+            }
+            if ayuda_en_juego {
+                dibujar_fondo(&mut buffer, tiempo);
+                if let Some(c) = consolas.get(seleccion) {
+                    dibujar_instrucciones(&mut buffer, &c.nombre, ingles);
+                }
+                if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+                ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+                if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                {
+                    ayuda_en_juego = false;
+                }
+                continue;
+            }
+            // Menu de ranuras (5 guardar / 8 cargar): pausa el juego.
+            if let Some(guardar) = menu_ranuras {
+                let mut accion: Option<usize> = None;
+                if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) {
+                    ranura_sel = (ranura_sel + 1) % RANURAS;
+                    confirmar_reemplazo = false;
+                }
+                if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) {
+                    ranura_sel = (ranura_sel + RANURAS - 1) % RANURAS;
+                    confirmar_reemplazo = false;
+                }
+                if ventana.is_key_pressed(Key::Tab, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Left, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Right, KeyRepeat::No)
+                {
+                    menu_ranuras = Some(!guardar);
+                    confirmar_reemplazo = false;
+                }
+                // Numero directo: 1..9 y 0 = ranura 10.
+                for n in 0..=9u8 {
+                    if numero_presionado(&ventana, n) {
+                        ranura_sel = if n == 0 { 9 } else { (n - 1) as usize };
+                        accion = Some(ranura_sel);
+                    }
+                }
+                if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) {
+                    accion = Some(ranura_sel);
+                }
+                if let Some(ranura) = accion {
+                    let ruta = ruta_ranura(&juego_actual_nombre, ranura);
+                    let ocupada = std::fs::metadata(&ruta).map(|m| m.len() > 0).unwrap_or(false);
+                    if guardar && ocupada && !confirmar_reemplazo {
+                        // No pisar una ranura ocupada sin confirmar.
+                        confirmar_reemplazo = true;
+                    } else if !guardar && !ocupada {
+                        aviso_en_juego = Some((
+                            format!("RANURA {} VACIA", ranura + 1),
+                            std::time::Instant::now() + std::time::Duration::from_secs(2),
+                        ));
+                        menu_ranuras = None;
+                    } else {
+                        let ok = if guardar {
+                            juego_actual.guardar_estado(&ruta)
+                        } else {
+                            juego_actual.cargar_estado(&ruta)
+                        };
+                        println!("{} ranura {}: {ok}",
+                            if guardar { "Guardar" } else { "Cargar" }, ranura + 1);
+                        aviso_en_juego = Some((
+                            if ok {
+                                format!("{} RANURA {}",
+                                    if guardar { "GUARDADO" } else { "CARGADO" }, ranura + 1)
+                            } else if guardar {
+                                "NO SE PUDO GUARDAR".into()
+                            } else {
+                                "NO SE PUDO CARGAR".into()
+                            },
+                            std::time::Instant::now() + std::time::Duration::from_secs(2),
+                        ));
+                        menu_ranuras = None;
+                        confirmar_reemplazo = false;
+                        // Que el Enter de confirmar no entre como Start.
+                        enter_listo = false;
+                    }
+                }
+                if ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                    || ventana.is_key_pressed(Key::Backspace, KeyRepeat::No)
+                {
+                    menu_ranuras = None;
+                    confirmar_reemplazo = false;
+                    // No seguir este frame: el mismo ESC cerraria el juego.
+                    continue;
+                }
+                if menu_ranuras.is_none() {
+                    // La accion cerro el menu: no seguir este frame, o el
+                    // numero elegido (1/2/3/5/6/8) dispararia velocidad,
+                    // guardado interno o reabriria el menu.
+                    continue;
+                }
+                if let Some(guardar_ahora) = menu_ranuras {
+                    dibujar_fondo(&mut buffer, tiempo);
+                    dibujar_ranuras(&mut buffer, &juego_actual_nombre,
+                        guardar_ahora, ranura_sel, confirmar_reemplazo, ingles);
+                    if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+                    ventana.update_with_buffer(&buffer, ANCHO, ALTO)
+                        .expect("Error al dibujar");
+                    continue;
+                }
+            }
             // RetroPad como RetroArch: un control virtual para todas las consolas.
             // Cada nucleo decide que botones usa su consola.
             {
                 let mut b = juego::BOTONES.lock().unwrap();
-                b[0] = ventana.is_key_down(Key::X) || ventana.is_key_down(Key::Space); // A
-                b[1] = ventana.is_key_down(Key::Z); // B
+                // IDs libretro RetroPad: B=0, Y=1, Select=2, Start=3,
+                // flechas=4-7, A=8, X=9, L=10, R=11, L2=12, R2=13.
+                b[0] = ventana.is_key_down(Key::Z); // B
+                b[1] = ventana.is_key_down(Key::A); // Y
                 b[2] = ventana.is_key_down(Key::LeftShift); // Select
-                b[3] = ventana.is_key_down(Key::Enter); // Start
+                b[3] = enter_listo && ventana.is_key_down(Key::Enter); // Start
                 b[4] = ventana.is_key_down(Key::Up);
                 b[5] = ventana.is_key_down(Key::Down);
                 b[6] = ventana.is_key_down(Key::Left);
                 b[7] = ventana.is_key_down(Key::Right);
-                b[8] = ventana.is_key_down(Key::A); // Y
+                b[8] = ventana.is_key_down(Key::X) || ventana.is_key_down(Key::Space); // A
                 b[9] = ventana.is_key_down(Key::S); // X
                 b[10] = ventana.is_key_down(Key::Q); // L
                 b[11] = ventana.is_key_down(Key::W); // R
                 b[12] = ventana.is_key_down(Key::E); // L2
                 b[13] = ventana.is_key_down(Key::R); // R2
             }
-            // Velocidad x1 x2 x3 con teclas 1 2 3
-            if ventana.is_key_pressed(Key::Key1, KeyRepeat::No) { velocidad = 1; }
-            if ventana.is_key_pressed(Key::Key2, KeyRepeat::No) { velocidad = 2; }
-            if ventana.is_key_pressed(Key::Key3, KeyRepeat::No) { velocidad = 3; }
-            // Guardar partida F5, cargar F8 (tambien 5 y 8 por el teclado)
-            let ruta_guardado = rutas::en_datos(&format!("guardados/{juego_actual_nombre}.state"))
-                .to_string_lossy()
-                .into_owned();
-            if ventana.is_key_pressed(Key::F5, KeyRepeat::No) || ventana.is_key_pressed(Key::Key5, KeyRepeat::No) {
-                println!("Guardar: {}", juego_actual.guardar_estado(&ruta_guardado));
+            // Velocidad x1 x2 x3 con teclas 1 2 3 (fila o numerico, sin F)
+            for n in 1..=3u8 {
+                if numero_presionado(&ventana, n) {
+                    velocidad = n as u32;
+                    aviso_en_juego = Some((
+                        format!("VELOCIDAD X{n}"),
+                        std::time::Instant::now() + std::time::Duration::from_secs(2),
+                    ));
+                }
             }
-            if ventana.is_key_pressed(Key::F8, KeyRepeat::No) || ventana.is_key_pressed(Key::Key8, KeyRepeat::No) {
-                println!("Cargar: {}", juego_actual.cargar_estado(&ruta_guardado));
+            // Guardar con 5 y cargar con 8 abren el menu de ranuras.
+            // Sin F: en esta laptop son brillo/volumen.
+            if numero_presionado(&ventana, 5) {
+                menu_ranuras = Some(true);
+                confirmar_reemplazo = false;
+            }
+            if numero_presionado(&ventana, 8) {
+                menu_ranuras = Some(false);
+                confirmar_reemplazo = false;
+            }
+            // Flush manual del guardado interno (.srm) con 6, como BizHawk
+            if numero_presionado(&ventana, 6) {
+                let ok = juego_actual.guardar_sram();
+                println!("Guardado interno a disco: {ok}");
+                aviso_en_juego = Some((
+                    if ok { "GUARDADO INTERNO".into() } else { "SIN GUARDADO INTERNO".into() },
+                    std::time::Instant::now() + std::time::Duration::from_secs(2),
+                ));
             }
             // Trucos con C: lee trucos/<juego>.cht local
             if ventana.is_key_pressed(Key::C, KeyRepeat::No) {
@@ -843,61 +2037,102 @@ fn main() {
             for _ in 0..velocidad {
                 juego_actual.correr_frame();
             }
+            // Autoguardado interno cada 10 s: si la app se cierra de golpe,
+            // el .srm no se pierde (tambien se escribe al salir con ESC).
+            if ultimo_autoguardado.elapsed() >= std::time::Duration::from_secs(10) {
+                juego_actual.guardar_sram();
+                ultimo_autoguardado = std::time::Instant::now();
+            }
             for p in buffer.iter_mut() { *p = 0x1a1208; }
             if let Some(frame) = &*juego::FRAME.lock().unwrap() {
-                let escala = (ANCHO / frame.ancho).min(ALTO / frame.alto).max(1);
-                let ox = (ANCHO - frame.ancho * escala) / 2;
-                let oy = (ALTO - frame.alto * escala) / 2;
-                for y in 0..frame.alto {
-                    for x in 0..frame.ancho {
-                        let color = frame.pixeles[y * frame.ancho + x];
-                        for dy in 0..escala {
-                            for dx in 0..escala {
-                                buffer[(oy + y * escala + dy) * ANCHO + ox + x * escala + dx] = color;
+                let escala = (ANCHO / frame.ancho).min(ALTO / frame.alto);
+                if escala >= 1 {
+                    let ox = (ANCHO - frame.ancho * escala) / 2;
+                    let oy = (ALTO - frame.alto * escala) / 2;
+                    for y in 0..frame.alto {
+                        for x in 0..frame.ancho {
+                            let color = frame.pixeles[y * frame.ancho + x];
+                            for dy in 0..escala {
+                                for dx in 0..escala {
+                                    buffer[(oy + y * escala + dy) * ANCHO + ox + x * escala + dx] = color;
+                                }
                             }
                         }
                     }
+                } else {
+                    // Frame mas grande que el buffer: ajustar manteniendo
+                    // aspecto con vecino mas cercano, como un viewport.
+                    let ajuste = (ANCHO as f32 / frame.ancho as f32)
+                        .min(ALTO as f32 / frame.alto as f32);
+                    let dw = ((frame.ancho as f32 * ajuste) as usize).max(1).min(ANCHO);
+                    let dh = ((frame.alto as f32 * ajuste) as usize).max(1).min(ALTO);
+                    let ox = (ANCHO - dw) / 2;
+                    let oy = (ALTO - dh) / 2;
+                    for y in 0..dh {
+                        let sy = y * frame.alto / dh;
+                        for x in 0..dw {
+                            let sx = x * frame.ancho / dw;
+                            buffer[(oy + y) * ANCHO + ox + x] =
+                                frame.pixeles[sy * frame.ancho + sx];
+                        }
+                    }
+                }
+            }
+            if let Some((texto, hasta)) = &aviso_en_juego {
+                if std::time::Instant::now() < *hasta {
+                    let escala = 4usize;
+                    let ancho_texto = texto.chars().count() * 6 * escala;
+                    let w = (ancho_texto + 48) as i32;
+                    let x = (ANCHO as i32 - w) / 2;
+                    rect_alpha(&mut buffer, x, 28, w, 64, 0x000000, 200);
+                    rectangulo_i(&mut buffer, x, 28, w, 3, 0xf2a007);
+                    rectangulo_i(&mut buffer, x, 89, w, 3, 0xf2a007);
+                    dibujar_texto_i(&mut buffer, x + 24, 46, escala, 0xffffff, texto);
                 }
             }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             if ventana.is_key_pressed(Key::Escape, KeyRepeat::No) {
                 jugando = None;
+                ayuda_en_juego = false;
+                aviso_en_juego = None;
+                menu_ranuras = None;
+                confirmar_reemplazo = false;
             }
             continue;
         }
         if en_juegos {
             let consola = &consolas[seleccion];
-            dibujar_texto(&mut buffer, 50, 35, 6, ACENTO, if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
-            dibujar_texto(&mut buffer, 50, 95, 3, TEXTO, &consola.nombre.to_uppercase());
+            dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "YOUR GAMES" } else { "TUS JUEGOS" });
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, &consola.nombre.to_uppercase());
             let modo_texto = match modo_orden {
                 0 => if ingles { "SORT: A-Z (TAB)" } else { "ORDEN: ALFABETICO (TAB)" },
                 1 => if ingles { "SORT: RANDOM (TAB)" } else { "ORDEN: AL AZAR (TAB)" },
                 2 => if ingles { "SORT: FAMOUS (TAB)" } else { "ORDEN: FAMOSOS (TAB)" },
                 _ => if ingles { "SORT: MULTIPLAYER (TAB)" } else { "ORDEN: MULTIJUGADOR (TAB)" },
             };
-            dibujar_texto(&mut buffer, 480, 95, 2, TEXTO, modo_texto);
+            dibujar_texto(&mut buffer, 480, 95, 2, tema().texto, modo_texto);
             ventana_vintage(&mut buffer, 80, 150, 760, 470, "GAME", true);
             carpeta_icono(&mut buffer, 120, 190);
-            dibujar_texto(&mut buffer, 200, 200, 3, 0x2b2118, consola.carpeta.to_uppercase().as_str());
+            dibujar_texto(&mut buffer, 200, 200, 3, tema().texto_ventana, consola.carpeta.to_uppercase().as_str());
             if !busqueda.is_empty() {
-                dibujar_texto(&mut buffer, 130, 245, 2, 0xc0392b, &format!("{}: {}", if ingles { "SEARCH" } else { "BUSCAR" }, busqueda.to_uppercase()));
+                dibujar_texto(&mut buffer, 130, 245, 2, acento_ventana(), &format!("{}: {}", if ingles { "SEARCH" } else { "BUSCAR" }, busqueda.to_uppercase()));
             }
             if juegos.is_empty() {
-                dibujar_texto(&mut buffer, 130, 300, 3, 0x2b2118, if ingles { "NO GAMES YET" } else { "NO HAY JUEGOS TODAVIA" });
-                dibujar_texto(&mut buffer, 130, 345, 2, 0x2b2118, if ingles { "PUT YOUR GAMES IN THAT FOLDER" } else { "PON TUS JUEGOS EN ESA CARPETA" });
-                dibujar_texto(&mut buffer, 130, 380, 2, 0x2b2118, if ingles { "AND REOPEN THE APP" } else { "Y VUELVE A ABRIR LA APP" });
+                dibujar_texto(&mut buffer, 130, 300, 3, tema().texto_ventana, if ingles { "NO GAMES YET" } else { "NO HAY JUEGOS TODAVIA" });
+                dibujar_texto(&mut buffer, 130, 345, 2, tema().texto_ventana, if ingles { "PUT YOUR GAMES IN THAT FOLDER" } else { "PON TUS JUEGOS EN ESA CARPETA" });
+                dibujar_texto(&mut buffer, 130, 380, 2, tema().texto_ventana, if ingles { "AND REOPEN THE APP" } else { "Y VUELVE A ABRIR LA APP" });
             } else {
                 let visibles = 8usize;
                 let inicio = if juego_sel >= visibles { juego_sel + 1 - visibles } else { 0 };
                 for (fila, i) in (inicio..juegos.len().min(inicio + visibles)).enumerate() {
                     let y = 285 + fila as i32 * 38;
                     if i == juego_sel {
-                        rectangulo_i(&mut buffer, 110, y - 6, 700, 34, 0xf2a007);
+                        rectangulo_i(&mut buffer, 110, y - 6, 700, 34, tema().fila_seleccion);
                     }
-                    dibujar_texto_i(&mut buffer, 130, y, 3, 0x2b2118, &juegos[i].rsplit_once(".").map(|(s, _)| s).unwrap_or(&juegos[i]).to_uppercase());
+                    dibujar_texto_i(&mut buffer, 130, y, 3, tema().texto_ventana, &juegos[i].rsplit_once(".").map(|(s, _)| s).unwrap_or(&juegos[i]).to_uppercase());
                 }
                 if juegos.len() > visibles {
-                    dibujar_texto(&mut buffer, 720, 245, 2, 0x2b2118, &format!("{}/{}", juego_sel + 1, juegos.len()));
+                    dibujar_texto(&mut buffer, 720, 245, 2, tema().texto_ventana, &format!("{}/{}", juego_sel + 1, juegos.len()));
                 }
             }
             let mut dibujo_portada = false;
@@ -909,13 +2144,13 @@ fn main() {
                 }
                 if let Some((_, img)) = &portada_cache {
                     ventana_vintage(&mut buffer, 880, 150, 320, 470, if ingles { "COVER" } else { "PORTADA" }, true);
-                    dibujar_imagen(&mut buffer, img, 1040, 370, 260);
+                    dibujar_imagen(&mut buffer, img, 1040, 370, 260, None);
                     dibujo_portada = true;
                 }
             }
             if !dibujo_portada {
                 if let Some(img) = &consola.arte {
-                    dibujar_imagen(&mut buffer, img, 1040, 380, 320);
+                    dibujar_imagen(&mut buffer, img, 1040, 380, 320, None);
                 }
             }
             // Ano y descripcion abajo de la portada
@@ -927,7 +2162,7 @@ fn main() {
                     let descripcion = lineas.collect::<Vec<_>>().join(" ").to_uppercase();
                     let descripcion = if ingles { descripcion } else { traducir_genero(&descripcion) };
                     if !ano.is_empty() {
-                        dibujar_texto(&mut buffer, 905, 545, 3, ACENTO, ano);
+                        dibujar_texto(&mut buffer, 905, 545, 3, acento_ventana(), ano);
                     }
                     // Envolver por palabras para que no se salga de la ventana
                     let mut linea = String::new();
@@ -935,7 +2170,7 @@ fn main() {
                     for palabra in descripcion.split_whitespace() {
                         if linea.len() + palabra.len() + 1 > 24 {
                             if y < 640 {
-                                dibujar_texto_i(&mut buffer, 905, y, 2, TEXTO, &linea);
+                                dibujar_texto_i(&mut buffer, 905, y, 2, tema().texto_ventana, &linea);
                             }
                             y += 18;
                             linea = palabra.to_string();
@@ -947,54 +2182,109 @@ fn main() {
                         }
                     }
                     if !linea.is_empty() && y < 640 {
-                        dibujar_texto_i(&mut buffer, 905, y, 2, TEXTO, &linea);
+                        dibujar_texto_i(&mut buffer, 905, y, 2, tema().texto_ventana, &linea);
                     }
                 }
             }
-            rectangulo(&mut buffer, 0, ALTO - 48, ANCHO, 48, 0xd8c8a8);
-            rectangulo(&mut buffer, 0, ALTO - 48, ANCHO, 3, 0x2b2118);
-            rectangulo(&mut buffer, 16, ALTO - 40, 130, 32, 0xf2a007);
-            dibujar_texto(&mut buffer, 30, ALTO - 32, 2, 0x2b2118, "START");
-            dibujar_texto(&mut buffer, 180, ALTO - 32, 2, 0x2b2118, if ingles { "TYPE TO SEARCH  ENTER PLAY  BACKSPACE BACK  0 LANGUAGE" } else { "ESCRIBE PARA BUSCAR  ENTER JUGAR  BORRAR VOLVER  0 IDIOMA" });
-            scanlines(&mut buffer);
+            dibujar_barra_tareas(&mut buffer, if ingles { "TYPE TO SEARCH  ENTER PLAY  BACKSPACE BACK  0 LANGUAGE" } else { "ESCRIBE PARA BUSCAR  ENTER JUGAR  BORRAR VOLVER  0 IDIOMA" });
+            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             continue;
         }
-        dibujar_texto(&mut buffer, 50, 35, 6, ACENTO, if ingles { "MY EMULATOR" } else { "MI EMULADOR" });
-        dibujar_texto(&mut buffer, 50, 95, 3, TEXTO, if ingles { "CHOOSE YOUR CONSOLE" } else { "ELIGE TU CONSOLA" });
+        if en_temas {
+            dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, if ingles { "THEMES" } else { "TEMAS" });
+            dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, if ingles { "CHOOSE A THEME" } else { "ELIGE UN TEMA" });
+            ventana_vintage(&mut buffer, 240, 140, 800, 490, if ingles { "THEMES" } else { "TEMAS" }, true);
+            for (i, t) in TEMAS.iter().enumerate() {
+                let y = 192 + i as i32 * 48;
+                if i == tema_sel {
+                    rectangulo_i(&mut buffer, 280, y - 8, 720, 42, tema().fila_seleccion);
+                }
+                // Muestras de color del tema: fondo, barra y acento
+                rectangulo_i(&mut buffer, 310, y, 30, 30, t.fondo);
+                rectangulo_i(&mut buffer, 310, y, 30, 3, t.borde);
+                rectangulo_i(&mut buffer, 348, y, 30, 30, t.barra);
+                rectangulo_i(&mut buffer, 386, y, 30, 30, t.acento);
+                let nombre = if ingles { t.nombre_en } else { t.nombre_es };
+                dibujar_texto_i(&mut buffer, 440, y + 5, 3, tema().texto_ventana, nombre);
+                if i == tema_previo {
+                    dibujar_texto_i(&mut buffer, 880, y + 8, 2, tema().acento,
+                        if ingles { "CURRENT" } else { "ACTUAL" });
+                }
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS CHOOSE  ENTER APPLY  BACKSPACE BACK" } else { "FLECHAS ELEGIR  ENTER APLICAR  BORRAR VOLVER" });
+            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
+        if en_instrucciones {
+            if let Some(c) = consolas.get(seleccion) {
+                dibujar_instrucciones(&mut buffer, &c.nombre, ingles);
+            }
+            dibujar_barra_tareas(&mut buffer, if ingles { "I CLOSE  BACKSPACE CLOSE" } else { "I CERRAR  BORRAR CERRAR" });
+            if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
+            ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+            continue;
+        }
+        dibujar_texto(&mut buffer, 118, 35, 6, tema().acento, "Óxido");
+        dibujar_texto(&mut buffer, 118, 95, 3, tema().texto, if ingles { "CHOOSE YOUR CONSOLE" } else { "ELIGE TU CONSOLA" });
         if consolas.is_empty() {
-            dibujar_texto(&mut buffer, 50, 300, 3, ACENTO, if ingles { "NO CORES FOUND" } else { "NO SE ENCONTRARON NUCLEOS" });
-            dibujar_texto(&mut buffer, 50, 345, 2, TEXTO, if ingles { "PUT YOUR SYSTEM CORES IN THE CORES FOLDER" } else { "PON LOS NUCLEOS DE TU SISTEMA EN LA CARPETA CORES" });
+            dibujar_texto(&mut buffer, 50, 300, 3, tema().acento, if ingles { "NO CORES FOUND" } else { "NO SE ENCONTRARON NUCLEOS" });
+            dibujar_texto(&mut buffer, 50, 345, 2, tema().texto, if ingles { "PUT YOUR SYSTEM CORES IN THE CORES FOLDER" } else { "PON LOS NUCLEOS DE TU SISTEMA EN LA CARPETA CORES" });
         }
 
-        // Carrusel horizontal de ventanas vintage
+        // Carrusel horizontal de ventanas vintage, con vida: la tarjeta
+        // crece al acercarse al centro, la activa flota, respira un
+        // brillo que la recorre y su borde pulsa suave.
         for (i, c) in consolas.iter().enumerate() {
             let distancia = i as f32 - desplazamiento;
             if distancia.abs() > 2.6 { continue; }
             let cx = ANCHO as i32 / 2 + (distancia * 390.0) as i32;
             let activa = i == seleccion;
-            let w = if activa { 350 } else { 300 };
-            let h = if activa { 430 } else { 370 };
+            let cerca = (1.0 - distancia.abs().min(1.0)).powf(1.5);
+            let w = (300.0 + 50.0 * cerca) as i32;
+            let h = (370.0 + 60.0 * cerca) as i32;
             let x = cx - w / 2;
-            let y = 150 + if activa { 0 } else { 30 };
+            let flote = if activa { (tiempo * 2.0).sin() * 4.0 } else { 0.0 };
+            let y = 150 + ((1.0 - cerca) * 30.0) as i32 + flote as i32;
+            if activa {
+                let sombra = 46.0 + (tiempo * 2.0).sin() * 12.0;
+                elipse(&mut buffer, cx, y + h + 22, 130, 14, 0x000000, sombra as u32);
+            }
             ventana_vintage(&mut buffer, x, y, w, h, &c.nombre.to_uppercase(), activa);
             if let Some(img) = &c.arte {
-                dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 20, if activa { 280 } else { 230 });
+                dibujar_imagen(&mut buffer, img, cx, y + h / 2 + 8, (228.0 + 32.0 * cerca) as i32, Some((x + 3, y + 30, w - 6, h - 33)));
             } else {
                 dibujar_consola(&mut buffer, cx, y + h / 2 + 20, &c.nombre, activa);
             }
             if activa {
-                dibujar_texto_i(&mut buffer, cx - 60, y + h - 35, 2, 0x1a1033, "PRESS START");
+                // Borde que pulsa
+                let pulso = 0.5 + 0.5 * (tiempo * 2.6).sin();
+                let alfa = (50.0 + 70.0 * pulso) as u32;
+                for grosor in 0..3 {
+                    rect_alpha(&mut buffer, x - grosor, y - grosor, w + grosor * 2, 2, tema().acento, alfa / (grosor as u32 + 1));
+                    rect_alpha(&mut buffer, x - grosor, y + h + grosor - 2, w + grosor * 2, 2, tema().acento, alfa / (grosor as u32 + 1));
+                    rect_alpha(&mut buffer, x - grosor, y - grosor, 2, h + grosor * 2, tema().acento, alfa / (grosor as u32 + 1));
+                    rect_alpha(&mut buffer, x + w + grosor - 2, y - grosor, 2, h + grosor * 2, tema().acento, alfa / (grosor as u32 + 1));
+                }
+                // Brillo diagonal que recorre la tarjeta cada ~3 s
+                let avance = (tiempo % 3.2) / 3.2;
+                let centro = x as f32 - 80.0 + avance * (w as f32 + 160.0);
+                for columna in x + 3..x + w - 3 {
+                    let d = (columna as f32 - centro).abs();
+                    if d < 46.0 {
+                        let a = ((1.0 - d / 46.0) * 42.0) as u32;
+                        rect_alpha(&mut buffer, columna, y + 32, 1, h - 36, 0xffffff, a);
+                    }
+                }
+                // PRESS START parpadea suave
+                let color = mezclar_color(tema().texto_ventana, tema().acento, pulso * 0.65);
+                dibujar_texto_i(&mut buffer, cx - 60, y + h - 35, 2, color, "PRESS START");
             }
         }
 
-        // Barra de tareas vintage abajo
-        rectangulo(&mut buffer, 0, ALTO - 48, ANCHO, 48, 0xd8c8a8);
-        rectangulo(&mut buffer, 0, ALTO - 48, ANCHO, 3, 0x2b2118);
-        rectangulo(&mut buffer, 16, ALTO - 40, 130, 32, 0xf2a007);
-        dibujar_texto(&mut buffer, 30, ALTO - 32, 2, 0x2b2118, "START");
-        dibujar_texto(&mut buffer, 180, ALTO - 32, 2, 0x2b2118, if ingles { "ARROWS MOVE  ENTER SELECT  ESC EXIT  0 LANGUAGE" } else { "FLECHAS MOVER  ENTER ELEGIR  ESC SALIR  0 IDIOMA" });
-        scanlines(&mut buffer);
+        dibujar_barra_tareas(&mut buffer, if ingles { "ARROWS MOVE  ENTER PLAY  T THEMES  I CONTROLS  ESC EXIT  0 LANGUAGE" } else { "FLECHAS MOVER  ENTER JUGAR  T TEMAS  I INSTRUCCIONES  ESC SALIR  0 IDIOMA" });
+        if !matches!(tema().estilo, Estilo::Dark) { scanlines(&mut buffer); }
         ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
     }
     if !pantalla_completa {
