@@ -34,7 +34,22 @@ Nintendo 3DS, Atari 2600, Sega Game Gear, SNK Neo Geo, Bandai WonderSwan, PlaySt
   instrucciones en pantalla (`I`), español/inglés (`0`).
 - Juegos en `.zip` se descomprimen en caché como en RetroArch
   (Arcade/MAME recibe el zip tal cual, como pide su núcleo).
-- Completamente offline y local tras la descarga inicial de núcleos.
+- Rebobinar manteniendo `Borrar` (estados en memoria, limitado según
+  el tamaño del estado; no disponible en consolas muy pesadas) y
+  retomar donde quedaste al abrir (autoguardado al salir y cada 30 s;
+  `4` reinicia de cero).
+- Notas/guías propias por juego (`N`, se guardan en `notas/`),
+  OCR de la pantalla con traducción EN->ES (`L`, motor ocrs en Rust;
+  los modelos se descargan una sola vez a `ocr/`, solo letras
+  latinas), accesibilidad (`G`: cámara lenta, filtros para
+  daltonismo/alto contraste, remapeo total del mando).
+- Retos entre amigos (`J`): todos arrancan del mismo estado y
+  compiten por tiempo, marcas locales en `retos/`.
+- Online beta (`P`): hospedar o unirse por IP en red local,
+  sincronizando controles por TCP (mismo juego, núcleo y versión;
+  sin rollback, se puede desincronizar si la red se atrasa).
+- Completamente offline y local tras la descarga inicial de núcleos
+  (y de los modelos OCR la primera vez que se usa `L`).
 
 ## Controles (teclado)
 

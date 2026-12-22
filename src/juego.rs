@@ -1539,6 +1539,7 @@ pub struct Juego {
     _bytes: Vec<u8>,
     _sonido: sonido::Sonido,
     run: unsafe extern "C" fn(),
+    reset: unsafe extern "C" fn(),
     unload: unsafe extern "C" fn(),
     deinit: unsafe extern "C" fn(),
     serialize_size: unsafe extern "C" fn() -> usize,
@@ -1594,6 +1595,7 @@ impl Juego {
             let load_game = simbolo!(b"retro_load_game\0", unsafe extern "C" fn(*const RetroGameInfo) -> bool);
             let unload = simbolo!(b"retro_unload_game\0", unsafe extern "C" fn());
             let run = simbolo!(b"retro_run\0", unsafe extern "C" fn());
+            let reset = simbolo!(b"retro_reset\0", unsafe extern "C" fn());
             let serialize_size = simbolo!(b"retro_serialize_size\0", unsafe extern "C" fn() -> usize);
             let serialize = simbolo!(b"retro_serialize\0", unsafe extern "C" fn(*mut c_void, usize) -> bool);
             let unserialize = simbolo!(b"retro_unserialize\0", unsafe extern "C" fn(*const c_void, usize) -> bool);
@@ -1795,6 +1797,7 @@ impl Juego {
                 _bytes: bytes,
                 _sonido: sonido,
                 run,
+                reset,
                 unload,
                 deinit,
                 serialize_size,
@@ -1818,6 +1821,72 @@ impl Juego {
 
     pub fn correr_frame(&self) {
         unsafe { (self.run)() }
+    }
+
+    pub fn reiniciar(&self) {
+        unsafe { (self.reset)() }
+    }
+
+    pub fn tamano_estado(&self) -> usize {
+        unsafe { (self.serialize_size)() }
+    }
+
+    // Estado en memoria (rebobinar / online), sin pasar por disco.
+    pub fn estado_bytes(&self) -> Option<Vec<u8>> {
+        unsafe {
+            let tamano = (self.serialize_size)();
+            if tamano == 0 {
+                return None;
+            }
+            let mut datos = vec![0u8; tamano];
+            if (self.serialize)(datos.as_mut_ptr() as *mut c_void, tamano) {
+                Some(datos)
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn cargar_estado_bytes(&self, datos: &[u8]) -> bool {
+        // Igual que cargar_estado: no pisar la SRAM actual con la del
+        // estado (el guardado interno de Pokemon se respeta).
+        let sram_antes = leer_memoria(
+            self.get_memory_data,
+            self.get_memory_size,
+            RETRO_MEMORY_SAVE_RAM,
+        );
+        let rtc_antes = leer_memoria(
+            self.get_memory_data,
+            self.get_memory_size,
+            RETRO_MEMORY_RTC,
+        );
+        let ok = unsafe {
+            (self.unserialize)(datos.as_ptr() as *const c_void, datos.len())
+        };
+        if ok {
+            for (tipo, antes) in [
+                (RETRO_MEMORY_SAVE_RAM, sram_antes),
+                (RETRO_MEMORY_RTC, rtc_antes),
+            ] {
+                if let (Some(antes), Some(get_data), Some(get_size)) =
+                    (antes, self.get_memory_data, self.get_memory_size)
+                {
+                    unsafe {
+                        let tamano = get_size(tipo);
+                        let ptr = get_data(tipo);
+                        if tamano > 0 && tamano <= SRAM_MAX && !ptr.is_null() {
+                            let copiar = antes.len().min(tamano);
+                            std::ptr::copy_nonoverlapping(
+                                antes.as_ptr(),
+                                ptr as *mut u8,
+                                copiar,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ok
     }
 
     pub fn guardar_estado(&self, ruta: &str) -> bool {

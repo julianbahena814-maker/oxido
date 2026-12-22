@@ -1,3 +1,4 @@
+mod extras;
 mod gpu;
 mod juego;
 mod mando;
@@ -476,7 +477,7 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
         if ingles { "APP KEYS" } else { "TECLAS DE LA APP" });
     // Atajos de la app con su contexto: la M remapea fuera del
     // juego (carrusel/instrucciones) y silencia dentro del juego.
-    let app: [(&str, &str); 20] = if ingles {
+    let app: [(&str, &str); 26] = if ingles {
         [("SPEED X1 X2 X3", "1 2 3"), ("SAVE SLOT + PHOTO", "5"),
          ("LOAD SLOT + PHOTO", "8"), ("FLUSH IN-GAME SAVE", "6"),
          ("CHEATS MENU", "C"), ("HELP", "I"), ("EXIT GAME", "ESC"),
@@ -486,7 +487,10 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("FAVORITES / RECENT", "ENTER"), ("THEMES", "CTRL+T"),
          ("QUICK THEME", "T+ARROWS"), ("SEARCH ALL 25", "/"),
          ("SCREENSHOT (GAME)", "9"), ("VOLUME (IN GAME)", "- + M"),
-         ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D")]
+         ("CONSOLE ORDER", "O"), ("DOWNLOADS", "D"),
+         ("REWIND (HOLD)", "BACKSPACE"), ("RESTART GAME", "4"),
+         ("NOTES / GUIDE", "N"), ("OCR TRANSLATE", "L"),
+         ("ACCESSIBILITY", "G"), ("CHALLENGES / ONLINE", "J / P")]
     } else {
         [("VELOCIDAD X1 X2 X3", "1 2 3"), ("GUARDAR RANURA+FOTO", "5"),
          ("CARGAR RANURA+FOTO", "8"), ("GUARDAR INTERNO A DISCO", "6"),
@@ -497,10 +501,13 @@ fn dibujar_instrucciones(buffer: &mut [u32], consola: &str, ingles: bool, mandos
          ("FAVORITOS / RECIENTES", "ENTER"), ("TEMAS", "CTRL+T"),
          ("TEMA RAPIDO", "T+FLECHAS"), ("BUSCAR EN LAS 25", "/"),
          ("CAPTURA (EN JUEGO)", "9"), ("VOLUMEN (EN JUEGO)", "- + M"),
-         ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D")]
+         ("ORDEN CONSOLAS", "O"), ("DESCARGAS", "D"),
+         ("REBOBINAR (MANTEN)", "BORRAR"), ("REINICIAR JUEGO", "4"),
+         ("NOTAS / GUIA", "N"), ("OCR TRADUCIR", "L"),
+         ("ACCESIBILIDAD", "G"), ("RETOS / ONLINE", "J / P")]
     };
     for (i, (accion, tecla)) in app.iter().enumerate() {
-        let y = 218 + i as i32 * 18;
+        let y = 212 + i as i32 * 15;
         dibujar_texto_i(buffer, 680, y, 2, t.texto_ventana, accion);
         dibujar_texto_i(buffer, 980, y, 3, acento_ventana(), tecla);
     }
@@ -2155,9 +2162,81 @@ fn guardar_captura(nombre_juego: &str) -> bool {
     ok
 }
 
+// ---- Paneles extras en juego (N notas, L OCR, G accesibilidad,
+// J retos, P online): pausan el juego como trucos/ranuras. ----
+#[derive(Clone, Copy, PartialEq)]
+enum PanelExtra { Notas, Ocr, Accesibilidad, Retos, Online }
+
+fn envolver_texto(texto: &str, max: usize) -> Vec<String> {
+    let mut lineas: Vec<String> = Vec::new();
+    for parrafo in texto.lines() {
+        let mut actual = String::new();
+        for palabra in parrafo.split_whitespace() {
+            if !actual.is_empty() && actual.len() + 1 + palabra.len() > max {
+                lineas.push(actual.clone());
+                actual.clear();
+            }
+            if !actual.is_empty() { actual.push(' '); }
+            actual.push_str(palabra);
+        }
+        lineas.push(actual);
+    }
+    if lineas.is_empty() { lineas.push(String::new()); }
+    lineas
+}
+
+fn dibujar_panel_extra(buffer: &mut [u32], titulo: &str, lineas: &[String],
+                       pie: &str, ingles: bool) {
+    let t = tema();
+    ventana_vintage(buffer, 190, 60, 900, 600, titulo, true);
+    for (i, linea) in lineas.iter().take(24).enumerate() {
+        let texto: String = linea.chars().take(72).collect();
+        dibujar_texto_i(buffer, 230, 115 + i as i32 * 21, 2,
+            t.texto_ventana, &texto.to_uppercase());
+    }
+    dibujar_texto_i(buffer, 230, 625, 2, acento_ventana(), pie);
+    let _ = ingles;
+}
+
+fn leer_clave_config(clave: &str) -> Option<String> {
+    let texto = std::fs::read_to_string(rutas::en_datos("config.txt")).ok()?;
+    for linea in texto.lines() {
+        if let Some((c, v)) = linea.split_once('=') {
+            if c.trim() == clave {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+
 fn main() {
     // Modo prueba sin ventana: mi-emulador --probar <nucleo> <juego>
     let args: Vec<String> = std::env::args().collect();
+    // OCR headless: --ocr <imagen> (verificacion y modelos 1a vez)
+    if args.len() == 3 && args[1] == "--ocr" {
+        match image::open(&args[2]) {
+            Ok(img) => {
+                let rgb = img.to_rgb8();
+                let (ancho, alto) = (rgb.width() as usize, rgb.height() as usize);
+                let pixeles: Vec<u32> = rgb.pixels().map(|px| {
+                    ((px[0] as u32) << 16) | ((px[1] as u32) << 8) | px[2] as u32
+                }).collect();
+                match extras::ocr_frame(&pixeles, ancho, alto) {
+                    Ok(texto) => {
+                        println!("OCR_OK: {texto}");
+                        println!("EN_ES: {}", texto.lines()
+                            .map(extras::traducir_en_es)
+                            .collect::<Vec<_>>().join(" | "));
+                    }
+                    Err(e) => println!("OCR_ERROR {e}"),
+                }
+            }
+            Err(e) => println!("OCR_ERROR {e}"),
+        }
+        return;
+    }
     if args.len() == 4 && args[1] == "--probar" {
         match juego::Juego::cargar(&args[2], &args[3]) {
             Ok(j) => {
@@ -2383,6 +2462,31 @@ fn main() {
     // Como enter_listo pero para el mando: el A/Start que lanzo el
     // juego no debe entrar como pulsacion dentro del juego.
     let mut mando_listo = true;
+    // Extras: rebobinar, retomar, notas, OCR, accesibilidad, retos, online.
+    let mut panel_extra: Option<PanelExtra> = None;
+    let mut rebobinado = extras::Rebobinado::nuevo(0);
+    let mut ultimo_rebobinado = std::time::Instant::now();
+    let mut ultimo_paso_rebobinar = std::time::Instant::now();
+    let mut ultimo_retomar = std::time::Instant::now();
+    let mut notas: Vec<String> = Vec::new();
+    let mut nota_nueva = String::new();
+    let ocr_resultado: std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let mut ocr_en_curso = false;
+    let mut filtro_color: u8 = leer_clave_config("filtro")
+        .and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut camara_lenta: f32 = leer_clave_config("camara_lenta")
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(|v| v as f32 / 1000.0).unwrap_or(1.0);
+    let mut retomar_activo: bool = leer_clave_config("retomar")
+        .map(|v| v != "no").unwrap_or(true);
+    let mut acumulador_frames: f32 = 0.0;
+    let mut retos: Vec<extras::Reto> = Vec::new();
+    let mut reto_sel: usize = 0;
+    let mut reto_activo: Option<(String, std::time::Instant)> = None;
+    let mut online = extras::Online::default();
+    let mut ip_online = String::new();
+    let mut extra_sel: usize = 0;
     while ventana.is_open() && (en_juegos || en_temas || en_orden || en_descargas || en_instrucciones || en_remapeo || !ventana.is_key_down(Key::Escape)) {
         let nav = mandos.actualizar();
         if !mandos.jugadores[0].botones[mando::A]
@@ -2897,6 +3001,30 @@ fn main() {
                             proximo_frame = std::time::Instant::now();
                             registrar_en_recientes(&mut recientes, &carpeta_juego, &j);
                             guardar_recientes(&recientes);
+                            // Retomar donde quedaste: estado autoguardado
+                            // al salir (y cada 30 s). 4 reinicia de cero.
+                            rebobinado = extras::Rebobinado::nuevo(
+                                juego_cargado.tamano_estado());
+                            ultimo_rebobinado = std::time::Instant::now();
+                            ultimo_retomar = std::time::Instant::now();
+                            panel_extra = None;
+                            reto_activo = None;
+                            notas = extras::cargar_notas(&juego_actual_nombre);
+                            retos = extras::cargar_retos(&juego_actual_nombre);
+                            if retomar_activo {
+                                let ruta = extras::ruta_retomar(&juego_actual_nombre);
+                                if std::path::Path::new(&ruta).exists()
+                                    && juego_cargado.cargar_estado(&ruta)
+                                {
+                                    println!("Retomado donde quedaste: {ruta}");
+                                    aviso_en_juego = Some((
+                                        if ingles { "RESUMED - 4 RESTARTS".into() }
+                                        else { "RETOMADO - 4 REINICIA".into() },
+                                        std::time::Instant::now()
+                                            + std::time::Duration::from_secs(3),
+                                    ));
+                                }
+                            }
                             jugando = Some(juego_cargado);
                         }
                         None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
@@ -3100,6 +3228,321 @@ fn main() {
                 ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
                 continue;
             }
+
+            // Paneles extras (N/L/G/J/P): pausa, como trucos.
+            if let Some(panel) = panel_extra {
+                ventana.set_target_fps(60);
+                let cerrar = ventana.is_key_pressed(Key::Escape, KeyRepeat::No)
+                    || nav.volver;
+                let (titulo, lineas, pie): (String, Vec<String>, String) = match panel {
+                    PanelExtra::Notas => {
+                        // Escribir nota nueva: letras como en el buscador.
+                        let teclas: [(Key, char); 37] = [
+                            (Key::A,'a'),(Key::B,'b'),(Key::C,'c'),(Key::D,'d'),
+                            (Key::E,'e'),(Key::F,'f'),(Key::G,'g'),(Key::H,'h'),
+                            (Key::I,'i'),(Key::J,'j'),(Key::K,'k'),(Key::L,'l'),
+                            (Key::M,'m'),(Key::N,'n'),(Key::O,'o'),(Key::P,'p'),
+                            (Key::Q,'q'),(Key::R,'r'),(Key::S,'s'),(Key::T,'t'),
+                            (Key::U,'u'),(Key::V,'v'),(Key::W,'w'),(Key::X,'x'),
+                            (Key::Y,'y'),(Key::Z,'z'),(Key::Space,' '),
+                            (Key::Key0,'0'),(Key::Key1,'1'),(Key::Key2,'2'),
+                            (Key::Key3,'3'),(Key::Key4,'4'),(Key::Key5,'5'),
+                            (Key::Key6,'6'),(Key::Key7,'7'),(Key::Key8,'8'),
+                            (Key::Key9,'9'),
+                        ];
+                        for (tecla, ch) in teclas {
+                            if ventana.is_key_pressed(tecla, KeyRepeat::No)
+                                && nota_nueva.len() < 70
+                            {
+                                nota_nueva.push(ch);
+                            }
+                        }
+                        if ventana.is_key_pressed(Key::Backspace, KeyRepeat::Yes) {
+                            nota_nueva.pop();
+                        }
+                        if ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
+                            && !nota_nueva.trim().is_empty()
+                        {
+                            notas.push(nota_nueva.trim().to_string());
+                            extras::guardar_notas(&juego_actual_nombre, &notas);
+                            nota_nueva.clear();
+                        }
+                        if ventana.is_key_pressed(Key::Delete, KeyRepeat::No)
+                            && !notas.is_empty()
+                        {
+                            notas.pop();
+                            extras::guardar_notas(&juego_actual_nombre, &notas);
+                        }
+                        let mut l: Vec<String> = notas.clone();
+                        if l.is_empty() {
+                            l.push(if ingles { "NO NOTES YET. TYPE AND PRESS ENTER.".into() }
+                                   else { "SIN NOTAS. ESCRIBE Y DA ENTER.".into() });
+                        }
+                        l.push(String::new());
+                        l.push(format!("> {}_", nota_nueva));
+                        l.push(format!("{}: {} (9)",
+                            if ingles { "SCREENSHOTS OF THIS GAME" }
+                            else { "CAPTURAS DE ESTE JUEGO" },
+                            extras::contar_capturas(&juego_actual_nombre)));
+                        (if ingles { "NOTES / GUIDE".into() } else { "NOTAS / GUIA".into() },
+                         l,
+                         if ingles { "ENTER ADD  DEL DELETE LAST  ESC CLOSE".into() }
+                         else { "ENTER AGREGAR  SUPR BORRAR ULTIMA  ESC CERRAR".into() })
+                    }
+                    PanelExtra::Ocr => {
+                        let resultado = ocr_resultado.lock().unwrap().clone();
+                        let l = match &resultado {
+                            None if ocr_en_curso => vec![
+                                if ingles { "READING SCREEN... FIRST TIME DOWNLOADS MODELS".into() }
+                                else { "LEYENDO PANTALLA... LA 1A VEZ DESCARGA MODELOS".into() }],
+                            None => vec![
+                                if ingles { "PRESS ENTER TO READ THE SCREEN (OCR)".into() }
+                                else { "ENTER PARA LEER LA PANTALLA (OCR)".into() },
+                                if ingles { "LATIN LETTERS ONLY, NO JAPANESE".into() }
+                                else { "SOLO LETRAS LATINAS, NO JAPONES".into() }],
+                            Some(Err(e)) => vec![format!("OCR: {e}")],
+                            Some(Ok(texto)) if texto.trim().is_empty() => vec![
+                                if ingles { "NO TEXT FOUND ON SCREEN".into() }
+                                else { "NO SE ENCONTRO TEXTO EN PANTALLA".into() }],
+                            Some(Ok(texto)) => {
+                                let mut l = vec![if ingles { "ORIGINAL:".into() }
+                                                 else { "ORIGINAL:".into() }];
+                                l.extend(envolver_texto(texto, 68).into_iter().take(9));
+                                l.push(String::new());
+                                l.push("EN -> ES:".into());
+                                let traducido: Vec<String> = texto.lines()
+                                    .map(extras::traducir_en_es).collect();
+                                l.extend(envolver_texto(&traducido.join("\n"), 68)
+                                    .into_iter().take(9));
+                                l
+                            }
+                        };
+                        if ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
+                            && !ocr_en_curso
+                        {
+                            if let Some(frame) = &*juego::FRAME.lock().unwrap() {
+                                ocr_en_curso = true;
+                                *ocr_resultado.lock().unwrap() = None;
+                                let pixeles = frame.pixeles.clone();
+                                let (ancho, alto) = (frame.ancho, frame.alto);
+                                let destino = ocr_resultado.clone();
+                                std::thread::spawn(move || {
+                                    let r = extras::ocr_frame(&pixeles, ancho, alto);
+                                    *destino.lock().unwrap() = Some(r);
+                                });
+                            }
+                        }
+                        if ocr_en_curso && ocr_resultado.lock().unwrap().is_some() {
+                            ocr_en_curso = false;
+                        }
+                        (if ingles { "OCR TRANSLATE".into() } else { "OCR TRADUCIR".into() },
+                         l,
+                         if ingles { "ENTER READ AGAIN  ESC CLOSE".into() }
+                         else { "ENTER LEER OTRA VEZ  ESC CERRAR".into() })
+                    }
+                    PanelExtra::Accesibilidad => {
+                        let opciones = 4usize;
+                        if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
+                            extra_sel = (extra_sel + 1) % opciones;
+                        }
+                        if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
+                            extra_sel = (extra_sel + opciones - 1) % opciones;
+                        }
+                        let cambiar = ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
+                            || ventana.is_key_pressed(Key::Right, KeyRepeat::No)
+                            || nav.confirmar || nav.derecha;
+                        if cambiar {
+                            match extra_sel {
+                                0 => {
+                                    camara_lenta = if camara_lenta >= 1.0 { 0.5 }
+                                        else if camara_lenta >= 0.5 { 0.25 } else { 1.0 };
+                                    guardar_clave_config("camara_lenta",
+                                        &((camara_lenta * 1000.0) as u32).to_string());
+                                }
+                                1 => {
+                                    filtro_color = (filtro_color + 1) % 5;
+                                    guardar_clave_config("filtro",
+                                        &filtro_color.to_string());
+                                }
+                                2 => {
+                                    retomar_activo = !retomar_activo;
+                                    guardar_clave_config("retomar",
+                                        if retomar_activo { "si" } else { "no" });
+                                }
+                                _ => { panel_extra = None; en_remapeo = true; }
+                            }
+                        }
+                        let marca = |i: usize| if i == extra_sel { "> " } else { "  " };
+                        let l = vec![
+                            format!("{}{}: x{}", marca(0),
+                                if ingles { "SLOW MOTION" } else { "CAMARA LENTA" },
+                                camara_lenta),
+                            format!("{}{}: {}", marca(1),
+                                if ingles { "COLOR FILTER" } else { "FILTRO DE COLOR" },
+                                extras::FILTROS[filtro_color as usize]),
+                            format!("{}{}: {}", marca(2),
+                                if ingles { "RESUME ON OPEN" } else { "RETOMAR AL ABRIR" },
+                                if retomar_activo { "SI" } else { "NO" }),
+                            format!("{}{}", marca(3),
+                                if ingles { "REMAP GAMEPAD (TOTAL)" }
+                                else { "REMAPEAR MANDO (TOTAL)" }),
+                            String::new(),
+                            if ingles { "SLOW MOTION MAY DISTORT AUDIO".into() }
+                            else { "LA CAMARA LENTA PUEDE DISTORSIONAR EL AUDIO".into() },
+                        ];
+                        (if ingles { "ACCESSIBILITY".into() } else { "ACCESIBILIDAD".into() },
+                         l,
+                         if ingles { "ARROWS CHOOSE  ENTER CHANGE  ESC CLOSE".into() }
+                         else { "FLECHAS ELEGIR  ENTER CAMBIAR  ESC CERRAR".into() })
+                    }
+                    PanelExtra::Retos => {
+                        // Filas: crear, cargar/terminar por reto.
+                        let filas = retos.len() + 1;
+                        if ventana.is_key_pressed(Key::Down, KeyRepeat::Yes) || nav.abajo {
+                            reto_sel = (reto_sel + 1) % filas;
+                        }
+                        if ventana.is_key_pressed(Key::Up, KeyRepeat::Yes) || nav.arriba {
+                            reto_sel = (reto_sel + filas - 1) % filas;
+                        }
+                        if ventana.is_key_pressed(Key::Enter, KeyRepeat::No) || nav.confirmar {
+                            if reto_sel == 0 {
+                                // Crear reto desde el estado actual: todos
+                                // arrancan de aqui y compiten por tiempo.
+                                let nombre = format!("RETO {}", retos.len() + 1);
+                                let ruta = extras::ruta_estado_reto(
+                                    &juego_actual_nombre, &nombre);
+                                if juego_actual.guardar_estado(&ruta) {
+                                    retos.push(extras::Reto {
+                                        nombre, mejor_ms: None });
+                                    extras::guardar_marcas(&juego_actual_nombre, &retos);
+                                }
+                            } else if let Some((nombre, inicio)) = reto_activo.clone() {
+                                if retos[reto_sel - 1].nombre == nombre {
+                                    let ms = inicio.elapsed().as_millis() as u64;
+                                    let reto = &mut retos[reto_sel - 1];
+                                    if reto.mejor_ms.map(|m| ms < m).unwrap_or(true) {
+                                        reto.mejor_ms = Some(ms);
+                                    }
+                                    extras::guardar_marcas(&juego_actual_nombre, &retos);
+                                    reto_activo = None;
+                                    aviso_en_juego = Some((
+                                        format!("RETO {} {}",
+                                            if ingles { "TIME" } else { "TIEMPO" },
+                                            extras::formato_tiempo(ms)),
+                                        std::time::Instant::now()
+                                            + std::time::Duration::from_secs(3)));
+                                }
+                            } else {
+                                let nombre = retos[reto_sel - 1].nombre.clone();
+                                let ruta = extras::ruta_estado_reto(
+                                    &juego_actual_nombre, &nombre);
+                                if juego_actual.cargar_estado(&ruta) {
+                                    reto_activo = Some((nombre,
+                                        std::time::Instant::now()));
+                                    rebobinado.limpiar();
+                                    panel_extra = None;
+                                }
+                            }
+                        }
+                        let mut l = vec![format!("{} {}",
+                            if reto_sel == 0 { ">" } else { " " },
+                            if ingles { "CREATE CHALLENGE FROM HERE" }
+                            else { "CREAR RETO DESDE AQUI" })];
+                        for (i, reto) in retos.iter().enumerate() {
+                            let activo = reto_activo.as_ref()
+                                .map(|(n, _)| n == &reto.nombre).unwrap_or(false);
+                            l.push(format!("{} {}  {}: {}{}",
+                                if reto_sel == i + 1 { ">" } else { " " },
+                                reto.nombre,
+                                if ingles { "BEST" } else { "MEJOR" },
+                                reto.mejor_ms.map(extras::formato_tiempo)
+                                    .unwrap_or_else(|| "--".into()),
+                                if activo {
+                                    if ingles { "  RUNNING: ENTER FINISHES" }
+                                    else { "  CORRIENDO: ENTER TERMINA" }
+                                } else { "" }));
+                        }
+                        if retos.is_empty() {
+                            l.push(if ingles { "EVERYONE STARTS FROM THE SAME STATE".into() }
+                                   else { "TODOS ARRANCAN DEL MISMO ESTADO".into() });
+                            l.push(if ingles { "LOCAL TIMES, FOR FRIENDS ONLY".into() }
+                                   else { "MARCAS LOCALES, SOLO ENTRE CONOCIDOS".into() });
+                        }
+                        (if ingles { "CHALLENGES".into() } else { "RETOS".into() },
+                         l,
+                         if ingles { "ENTER CREATE / START / FINISH  ESC CLOSE".into() }
+                         else { "ENTER CREAR / ARRANCAR / TERMINAR  ESC CERRAR".into() })
+                    }
+                    PanelExtra::Online => {
+                        // IP del anfitrion se teclea con numeros y punto.
+                        for n in 0..=9u8 {
+                            if numero_presionado(&ventana, n)
+                                && ip_online.len() < 15
+                            {
+                                ip_online.push(char::from_digit(n as u32, 10).unwrap());
+                            }
+                        }
+                        if ventana.is_key_pressed(Key::Period, KeyRepeat::No)
+                            && ip_online.len() < 15
+                        {
+                            ip_online.push('.');
+                        }
+                        if ventana.is_key_pressed(Key::Backspace, KeyRepeat::Yes) {
+                            ip_online.pop();
+                        }
+                        if ventana.is_key_pressed(Key::H, KeyRepeat::No) {
+                            online.hospedar();
+                        }
+                        if ventana.is_key_pressed(Key::Enter, KeyRepeat::No)
+                            && !ip_online.is_empty()
+                        {
+                            online.conectar(&ip_online);
+                        }
+                        if ventana.is_key_pressed(Key::Delete, KeyRepeat::No) {
+                            online.cerrar();
+                        }
+                        online.aceptar(juego_actual.estado_bytes());
+                        let l = vec![
+                            format!("{}: {}", if ingles { "STATUS" } else { "ESTADO" },
+                                online.estado),
+                            String::new(),
+                            if ingles { "H HOST A GAME (YOU ARE PLAYER 1)".into() }
+                            else { "H HOSPEDAR (ERES JUGADOR 1)".into() },
+                            format!("{}: {}:{ }", if ingles { "YOUR IP" } else { "TU IP" },
+                                extras::ip_local(), extras::PUERTO_ONLINE),
+                            String::new(),
+                            format!("{}: {}_", if ingles { "HOST IP" } else { "IP DEL ANFITRION" },
+                                ip_online),
+                            if ingles { "ENTER JOIN (YOU ARE PLAYER 2)".into() }
+                            else { "ENTER UNIRTE (ERES JUGADOR 2)".into() },
+                            String::new(),
+                            if ingles { "SAME GAME, CORE AND VERSION. LOCAL NETWORK.".into() }
+                            else { "MISMO JUEGO, NUCLEO Y VERSION. RED LOCAL.".into() },
+                            if ingles { "BETA: MAY DESYNC IF NETWORK LAGS".into() }
+                            else { "BETA: SE PUEDE DESINCRONIZAR SI LA RED SE ATRASA".into() },
+                        ];
+                        (if ingles { "ONLINE (BETA)".into() } else { "ONLINE (BETA)".into() },
+                         l,
+                         if ingles { "H HOST  ENTER JOIN  DEL DISCONNECT  ESC CLOSE".into() }
+                         else { "H HOSPEDAR  ENTER UNIRTE  SUPR DESCONECTAR  ESC CERRAR".into() })
+                    }
+                };
+                if cerrar {
+                    panel_extra = None;
+                    enter_listo = false;
+                    mando_listo = false;
+                    continue;
+                }
+                if panel_extra.is_none() {
+                    // Accesibilidad -> remapeo, o reto arrancado.
+                    continue;
+                }
+                dibujar_fondo(&mut buffer, tiempo);
+                dibujar_panel_extra(&mut buffer, &titulo, &lineas, &pie, ingles);
+                if !matches!(tema().estilo, Estilo::Dark | Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico) { scanlines(&mut buffer); }
+                ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
+                continue;
+            }
             // RetroPad como RetroArch: un control virtual para todas las consolas.
             // Cada nucleo decide que botones usa su consola.
             {
@@ -3128,6 +3571,25 @@ fn main() {
                 b[0][15] = pad[15]; // R3
                 for puerto in 1..4 {
                     b[puerto] = mandos.jugadores[puerto].botones;
+                }
+                // Online beta: se intercambian los botones cada frame.
+                // Anfitrion = jugador 1, invitado = jugador 2.
+                if online.conectado() || online.es_anfitrion {
+                    let locales = b[0];
+                    online.aceptar(juego_actual.estado_bytes());
+                    online.intercambiar(&locales);
+                    if let Some(estado) = online.estado_recibido.take() {
+                        juego_actual.cargar_estado_bytes(&estado);
+                        rebobinado.limpiar();
+                    }
+                    if online.conectado() {
+                        if online.es_anfitrion {
+                            b[1] = online.remoto;
+                        } else {
+                            b[1] = locales;
+                            b[0] = online.remoto;
+                        }
+                    }
                 }
                 drop(b);
                 let mut ejes = juego::EJES.lock().unwrap();
@@ -3207,6 +3669,63 @@ fn main() {
                 menu_trucos = true;
                 truco_sel = truco_sel.min(trucos.len().saturating_sub(1));
             }
+            // Paneles extras: N notas, L OCR, G accesibilidad,
+            // J retos, P online. Pausan el juego.
+            for (tecla, panel) in [
+                (Key::N, PanelExtra::Notas),
+                (Key::L, PanelExtra::Ocr),
+                (Key::G, PanelExtra::Accesibilidad),
+                (Key::J, PanelExtra::Retos),
+                (Key::P, PanelExtra::Online),
+            ] {
+                if ventana.is_key_pressed(tecla, KeyRepeat::No) {
+                    panel_extra = Some(panel);
+                    extra_sel = 0;
+                }
+            }
+            // Reiniciar de cero con 4 (borra el retomar).
+            if numero_presionado(&ventana, 4) {
+                juego_actual.reiniciar();
+                rebobinado.limpiar();
+                reto_activo = None;
+                let _ = std::fs::remove_file(
+                    extras::ruta_retomar(&juego_actual_nombre));
+                aviso_en_juego = Some((
+                    if ingles { "RESTARTED".into() } else { "REINICIADO".into() },
+                    std::time::Instant::now() + std::time::Duration::from_secs(2),
+                ));
+            }
+            // Rebobinar manteniendo Borrar: un paso cada 100 ms.
+            if ventana.is_key_down(Key::Backspace) {
+                if ultimo_paso_rebobinar.elapsed()
+                    >= std::time::Duration::from_millis(100)
+                {
+                    ultimo_paso_rebobinar = std::time::Instant::now();
+                    match rebobinado.atras() {
+                        Some(estado) => {
+                            juego_actual.cargar_estado_bytes(&estado);
+                            aviso_en_juego = Some((
+                                format!("{} -{}S",
+                                    if ingles { "REWIND" } else { "REBOBINANDO" },
+                                    rebobinado.segundos()),
+                                std::time::Instant::now()
+                                    + std::time::Duration::from_millis(600),
+                            ));
+                        }
+                        None => {
+                            aviso_en_juego = Some((
+                                if !rebobinado.soportado {
+                                    if ingles { "REWIND NOT SUPPORTED HERE".into() }
+                                    else { "REBOBINAR NO DISPONIBLE AQUI".into() }
+                                } else if ingles { "NO MORE REWIND".into() }
+                                else { "SIN MAS REBOBINADO".into() },
+                                std::time::Instant::now()
+                                    + std::time::Duration::from_millis(600),
+                            ));
+                        }
+                    }
+                }
+            }
             // Ritmo del nucleo (PAL 50, 59.94...), no 60 fijos: se
             // duerme hasta el proximo frame y la ventana no limita
             // (target 0); en menus/pausa vuelve a 60. x2/x3 corren
@@ -3217,8 +3736,34 @@ fn main() {
             if proximo_frame > ahora {
                 std::thread::sleep(proximo_frame - ahora);
             }
-            for _ in 0..velocidad {
+            // Camara lenta (accesibilidad): fraccion de frame por
+            // periodo; x1/x2/x3 de velocidad se multiplica igual.
+            acumulador_frames += velocidad as f32 * camara_lenta;
+            let frames_ahora = acumulador_frames as u32;
+            acumulador_frames -= frames_ahora as f32;
+            for _ in 0..frames_ahora {
                 juego_actual.correr_frame();
+            }
+            // Rebobinar: guardar estado cada intervalo (segun tamano).
+            if rebobinado.soportado
+                && ultimo_rebobinado.elapsed() >= rebobinado.intervalo
+                && !ventana.is_key_down(Key::Backspace)
+            {
+                ultimo_rebobinado = std::time::Instant::now();
+                if let Some(estado) = juego_actual.estado_bytes() {
+                    rebobinado.guardar(estado);
+                }
+            }
+            // Retomar: autoguardar cada 30 s por si se cierra de golpe
+            // (solo estados que no pesen demasiado).
+            if retomar_activo
+                && ultimo_retomar.elapsed() >= std::time::Duration::from_secs(30)
+                && juego_actual.tamano_estado() > 0
+                && juego_actual.tamano_estado() <= 64 * 1024 * 1024
+            {
+                ultimo_retomar = std::time::Instant::now();
+                juego_actual.guardar_estado(
+                    &extras::ruta_retomar(&juego_actual_nombre));
             }
             proximo_frame += periodo;
             if proximo_frame < std::time::Instant::now() - periodo {
@@ -3239,7 +3784,7 @@ fn main() {
                     let oy = (ALTO - frame.alto * escala) / 2;
                     for y in 0..frame.alto {
                         for x in 0..frame.ancho {
-                            let color = frame.pixeles[y * frame.ancho + x];
+                            let color = extras::filtrar_color(frame.pixeles[y * frame.ancho + x], filtro_color);
                             for dy in 0..escala {
                                 for dx in 0..escala {
                                     buffer[(oy + y * escala + dy) * ANCHO + ox + x * escala + dx] = color;
@@ -3261,10 +3806,20 @@ fn main() {
                         for x in 0..dw {
                             let sx = x * frame.ancho / dw;
                             buffer[(oy + y) * ANCHO + ox + x] =
-                                frame.pixeles[sy * frame.ancho + sx];
+                                extras::filtrar_color(frame.pixeles[sy * frame.ancho + sx], filtro_color);
                         }
                     }
                 }
+            }
+            if let Some((nombre, inicio)) = &reto_activo {
+                let texto = format!("{} {}",
+                    nombre,
+                    extras::formato_tiempo(inicio.elapsed().as_millis() as u64));
+                let ancho_texto = texto.chars().count() * 6 * 3;
+                let w = (ancho_texto + 40) as i32;
+                rect_alpha(&mut buffer, 24, 24, w, 52, 0x000000, 190);
+                rectangulo_i(&mut buffer, 24, 24, w, 3, 0xf2a007);
+                dibujar_texto_i(&mut buffer, 44, 38, 3, 0xffffff, &texto);
             }
             if let Some((texto, hasta)) = &aviso_en_juego {
                 if std::time::Instant::now() < *hasta {
@@ -3281,6 +3836,18 @@ fn main() {
             ventana.update_with_buffer(&buffer, ANCHO, ALTO).expect("Error al dibujar");
             if ventana.is_key_pressed(Key::Escape, KeyRepeat::No) || nav.menu {
                 ventana.set_target_fps(60);
+                // Retomar donde quedaste: estado al salir (el .srm se
+                // escribe en Drop, como siempre).
+                if retomar_activo
+                    && juego_actual.tamano_estado() > 0
+                    && juego_actual.tamano_estado() <= 64 * 1024 * 1024
+                {
+                    juego_actual.guardar_estado(
+                        &extras::ruta_retomar(&juego_actual_nombre));
+                }
+                panel_extra = None;
+                reto_activo = None;
+                rebobinado.limpiar();
                 jugando = None;
                 *juego::BOTONES.lock().unwrap() = [[false; 16]; 4];
                 *juego::EJES.lock().unwrap() = [[[0; 2]; 2]; 4];
