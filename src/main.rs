@@ -341,13 +341,24 @@ fn cargar_consolas() -> Vec<Consola> {
     // Favoritos va primero, a la izquierda de Game Boy: no es una
     // consola, es la categoria con los juegos marcados de cualquier
     // consola (persistidos en favoritos.txt, ver cargar_favoritos).
-    let mut lista = vec![Consola {
-        arte: None,
-        nombre: "Favoritos".to_string(),
-        carpeta: "favoritos",
-        nucleos: Vec::new(),
-        version: String::new(),
-    }];
+    let mut lista = vec![
+        Consola {
+            arte: None,
+            nombre: "Favoritos".to_string(),
+            carpeta: "favoritos",
+            nucleos: Vec::new(),
+            version: String::new(),
+        },
+        // Recientes: ultimos juegos jugados de cualquier consola,
+        // el mas reciente primero (recientes.txt, ver cargar_recientes).
+        Consola {
+            arte: None,
+            nombre: "Recientes".to_string(),
+            carpeta: "recientes",
+            nucleos: Vec::new(),
+            version: String::new(),
+        },
+    ];
     for (nombre_consola, carpeta, nucleos) in conocidas {
         let opciones: Vec<NucleoOpcion> = nucleos
             .iter()
@@ -1321,10 +1332,59 @@ fn es_favorito(favoritos: &[(String, String)], carpeta: &str, juego: &str) -> bo
     favoritos.iter().any(|(c, j)| c == carpeta && j == juego)
 }
 
+// --- Recientes: ultimos juegos jugados de cualquier consola ---
+// Mismo formato que favoritos.txt (carpeta<TAB>archivo en la carpeta
+// de datos), el mas reciente primero, sin duplicados y con tope.
+const MAX_RECIENTES: usize = 20;
+
+fn cargar_recientes() -> Vec<(String, String)> {
+    let mut lista: Vec<(String, String)> = Vec::new();
+    if let Ok(texto) = std::fs::read_to_string(rutas::en_datos("recientes.txt")) {
+        for linea in texto.lines() {
+            if let Some((carpeta, juego)) = linea.split_once('\t') {
+                let entrada = (carpeta.trim().to_string(), juego.trim().to_string());
+                if entrada.0.starts_with("juegos/")
+                    && rutas::en_base(&format!("{}/{}", entrada.0, entrada.1)).is_file()
+                    && !lista.contains(&entrada)
+                {
+                    lista.push(entrada);
+                }
+            }
+        }
+    }
+    lista.truncate(MAX_RECIENTES);
+    lista
+}
+
+fn guardar_recientes(recientes: &[(String, String)]) {
+    let texto: String = recientes
+        .iter()
+        .map(|(c, j)| format!("{c}\t{j}\n"))
+        .collect();
+    let destino = rutas::en_datos("recientes.txt");
+    let temporal = rutas::en_datos("recientes.txt.tmp");
+    if std::fs::write(&temporal, texto).is_ok() {
+        std::fs::rename(&temporal, &destino).ok();
+    }
+}
+
+// El mas reciente primero, sin duplicados y con tope.
+fn registrar_en_recientes(
+    recientes: &mut Vec<(String, String)>,
+    carpeta: &str,
+    juego: &str,
+) {
+    recientes.retain(|(c, j)| !(c == carpeta && j == juego));
+    recientes.insert(0, (carpeta.to_string(), juego.to_string()));
+    recientes.truncate(MAX_RECIENTES);
+}
+
 /// Nombre visible de una tarjeta: Favoritos se traduce, el resto no.
 fn nombre_tarjeta(consola: &Consola, ingles: bool) -> String {
     if consola.carpeta == "favoritos" && ingles {
         "Favorites".to_string()
+    } else if consola.carpeta == "recientes" && ingles {
+        "Recent".to_string()
     } else {
         consola.nombre.clone()
     }
@@ -1336,9 +1396,12 @@ fn juegos_de_tarjeta(
     cache: &mut CacheSelector,
     consola: &Consola,
     favoritos: &[(String, String)],
+    recientes: &[(String, String)],
 ) -> Vec<(String, String)> {
     if consola.carpeta == "favoritos" {
         favoritos.to_vec()
+    } else if consola.carpeta == "recientes" {
+        recientes.to_vec()
     } else {
         cache
             .juegos(consola.carpeta)
@@ -1490,7 +1553,16 @@ const FAMOSOS: &[&str] = &[
     "solitario", "casino", "ruleta", "monopoly", "risk", "clue",
 ];
 
-fn ordenar_juegos(juegos: &mut Vec<(String, String)>, modo: u8, cache: &mut CacheSelector) {
+fn ordenar_juegos(
+    juegos: &mut Vec<(String, String)>,
+    modo: u8,
+    cache: &mut CacheSelector,
+    carpeta_tarjeta: &str,
+) {
+    // Recientes conserva su orden: el mas reciente primero.
+    if carpeta_tarjeta == "recientes" {
+        return;
+    }
     match modo {
         0 => juegos.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0))),
         1 => {
@@ -2112,14 +2184,16 @@ fn main() {
     let mut frames_estable: u32 = 0;
 
     let reloj = std::time::Instant::now();
-    // Favoritos es la tarjeta 0 (a la izquierda); se arranca en la
-    // primera consola de verdad, como antes.
-    let mut seleccion: usize = if consolas.len() > 1 { 1 } else { 0 };
+    // Favoritos y Recientes son las tarjetas 0 y 1 (a la izquierda);
+    // se arranca en la primera consola de verdad, como antes.
+    let mut seleccion: usize = if consolas.len() > 2 { 2 } else { 0 };
     let mut desplazamiento: f32 = seleccion as f32;
     let mut en_juegos = false;
     let mut juegos: Vec<(String, String)> = Vec::new();
     let mut favoritos = cargar_favoritos();
     println!("Favoritos: {}", favoritos.len());
+    let mut recientes = cargar_recientes();
+    println!("Recientes: {}", recientes.len());
     let mut juego_sel: usize = 0;
     let mut jugando: Option<juego::Juego> = None;
     let mut ultimo_autoguardado = std::time::Instant::now();
@@ -2353,8 +2427,8 @@ fn main() {
             if let Some(c) = consolas.get(seleccion) {
                 cache_selector.invalidar();
                 portada_cache = None;
-                juegos_todos = juegos_de_tarjeta(&mut cache_selector, c, &favoritos);
-                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                juegos_todos = juegos_de_tarjeta(&mut cache_selector, c, &favoritos, &recientes);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
@@ -2398,8 +2472,8 @@ fn main() {
                     blip_menu(990.0);
                     if consolas[seleccion].carpeta == "favoritos" {
                         juegos_todos =
-                            juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
-                        ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                            juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos, &recientes);
+                        ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                         juegos = filtrar_juegos(&juegos_todos, &busqueda);
                         if juego_sel >= juegos.len() && juego_sel > 0 {
                             juego_sel -= 1;
@@ -2429,7 +2503,7 @@ fn main() {
             }
             if jugando.is_none() && ventana.is_key_pressed(Key::Tab, KeyRepeat::No) {
                 modo_orden = (modo_orden + 1) % 4;
-                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                 juegos = filtrar_juegos(&juegos_todos, &busqueda);
                 juego_sel = 0;
             }
@@ -2450,8 +2524,8 @@ fn main() {
             if jugando.is_none() && (ventana.is_key_pressed(Key::Right, KeyRepeat::Yes) || nav.derecha) && seleccion + 1 < consolas.len() {
                 seleccion += 1;
                 juegos_todos =
-                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
-                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos, &recientes);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
@@ -2459,8 +2533,8 @@ fn main() {
             if jugando.is_none() && (ventana.is_key_pressed(Key::Left, KeyRepeat::Yes) || nav.izquierda) && seleccion > 0 {
                 seleccion -= 1;
                 juegos_todos =
-                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos);
-                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector);
+                    juegos_de_tarjeta(&mut cache_selector, &consolas[seleccion], &favoritos, &recientes);
+                ordenar_juegos(&mut juegos_todos, modo_orden, &mut cache_selector, consolas[seleccion].carpeta);
                 busqueda.clear();
                 juegos = juegos_todos.clone();
                 juego_sel = 0;
@@ -2505,6 +2579,8 @@ fn main() {
                             confirmar_reemplazo = false;
                             mando_listo = false;
                             proximo_frame = std::time::Instant::now();
+                            registrar_en_recientes(&mut recientes, &carpeta_juego, &j);
+                            guardar_recientes(&recientes);
                             jugando = Some(juego_cargado);
                         }
                         None => println!("No se pudo cargar {j} con ningun nucleo de {}", c.nombre),
@@ -3322,5 +3398,36 @@ fn main() {
         if es_tamano_guardable(a, h, &monitor) {
             guardar_config_ventana(a, h);
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_recientes {
+    use super::*;
+
+    #[test]
+    fn recientes_sin_duplicados_y_con_tope() {
+        let mut lista: Vec<(String, String)> = Vec::new();
+        for i in 0..25 {
+            registrar_en_recientes(&mut lista, "juegos/nes", &format!("Juego{i}.nes"));
+        }
+        assert_eq!(lista.len(), MAX_RECIENTES);
+        assert_eq!(lista[0].1, "Juego24.nes");
+        // Volver a jugar uno viejo lo sube al frente sin duplicarlo.
+        registrar_en_recientes(&mut lista, "juegos/nes", "Juego10.nes");
+        assert_eq!(lista.len(), MAX_RECIENTES);
+        assert_eq!(lista[0].1, "Juego10.nes");
+        assert_eq!(lista.iter().filter(|(_, j)| j == "Juego10.nes").count(), 1);
+    }
+
+    #[test]
+    fn mismo_titulo_en_dos_consolas_no_se_confunde() {
+        let mut lista: Vec<(String, String)> = Vec::new();
+        registrar_en_recientes(&mut lista, "juegos/gameboy", "Tetris.gb");
+        registrar_en_recientes(&mut lista, "juegos/nes", "Tetris.nes");
+        registrar_en_recientes(&mut lista, "juegos/gameboy", "Tetris.gb");
+        assert_eq!(lista.len(), 2);
+        assert_eq!(lista[0].0, "juegos/gameboy");
+        assert_eq!(lista[1].0, "juegos/nes");
     }
 }
