@@ -13,15 +13,22 @@
 // Para que cuente hace falta la cuenta gratuita del dueno del
 // proyecto en counterapi.dev (workspace + token, ver CONTADOR.md).
 // Sin eso el contador queda "sin activar" y no se manda nada.
-// El token va en contador.txt (fuera del repo) para la copia del
-// dueno; antes de publicar hay que incrustarlo abajo o enviar el
-// archivo con el instalador. Ojo: quien tenga el token puede inflar
-// el numero, asi que es una cuenta aproximada, no una auditoria.
+// El token NUNCA va en el codigo publicado: la app le habla al
+// servidorcito contador (servidor-contador/, un Cloudflare Worker
+// que guarda el token como secreto) si URL_SERVIDOR esta puesta o
+// config.txt trae contador_url. Sin servidorcito, la copia del
+// dueno puede usar contador.txt (fuera del repo) directo contra
+// CounterAPI. Es una cuenta aproximada, no una auditoria.
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-// Rellenar antes de publicar (ver CONTADOR.md). Vacios = sin contador.
+// URL del servidorcito contador ya desplegado, por ejemplo
+// "https://oxido-contador.<cuenta>.workers.dev" (ver
+// servidor-contador/README.md). Vacia = sin servidorcito; se usa
+// contador.txt directo si existe. Tambien se puede poner sin
+// recompilar con contador_url=... en config.txt.
+const URL_SERVIDOR: &str = "";
 const WORKSPACE_PUBLICADO: &str = "";
 const TOKEN_PUBLICADO: &str = "";
 const NOMBRE_CONTADOR: &str = "instalaciones";
@@ -118,8 +125,27 @@ fn credenciales() -> Option<(String, String)> {
     }
 }
 
+// URL del servidorcito: entorno (pruebas) > config.txt > constante.
+fn url_servidor() -> Option<String> {
+    if let Ok(u) = std::env::var("OXIDO_CONTADOR_URL") {
+        if !u.trim().is_empty() {
+            return Some(u.trim().trim_end_matches('/').to_string());
+        }
+    }
+    if let Some(u) = leer_clave("contador_url") {
+        if !u.is_empty() {
+            return Some(u.trim_end_matches('/').to_string());
+        }
+    }
+    if URL_SERVIDOR.is_empty() {
+        None
+    } else {
+        Some(URL_SERVIDOR.trim_end_matches('/').to_string())
+    }
+}
+
 pub fn configurado() -> bool {
-    credenciales().is_some()
+    url_servidor().is_some() || credenciales().is_some()
 }
 
 fn base() -> String {
@@ -130,18 +156,28 @@ fn base() -> String {
         .unwrap_or_else(|| "https://api.counterapi.dev/v2".to_string())
 }
 
-// Peticion con curl; el token va por stdin (-K -), nunca en los
-// argumentos del proceso, para que no se vea en la lista de procesos.
-fn pedir(url: &str, token: &str) -> Result<String, String> {
-    let mut hijo = Command::new("curl")
-        .args(["-s", "--max-time", "15", "-K", "-", url])
+// Peticion con curl; el token (solo modo directo) va por stdin
+// (-K -), nunca en los argumentos del proceso, para que no se vea
+// en la lista de procesos. Al servidorcito no va token: solo la
+// cabecera X-Oxido, que es filtro de bots y no un secreto.
+fn pedir(url: &str, token: Option<&str>, post: bool) -> Result<String, String> {
+    let mut comando = Command::new("curl");
+    comando.args(["-s", "--max-time", "15", "-K", "-"]);
+    if post {
+        comando.args(["-X", "POST"]);
+    }
+    comando.arg(url);
+    let mut hijo = comando
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("sin curl: {e}"))?;
     if let Some(mut entrada) = hijo.stdin.take() {
-        let _ = writeln!(entrada, "header = \"Authorization: Bearer {token}\"");
+        let _ = writeln!(entrada, "header = \"X-Oxido: 1\"");
+        if let Some(token) = token {
+            let _ = writeln!(entrada, "header = \"Authorization: Bearer {token}\"");
+        }
     }
     let salida = hijo.wait_with_output().map_err(|e| e.to_string())?;
     if !salida.status.success() {
@@ -150,9 +186,10 @@ fn pedir(url: &str, token: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&salida.stdout).into_owned())
 }
 
-// El total viene como up_count (v2), count o value segun el endpoint.
+// El total viene como total (servidorcito) o up_count (v2), count
+// o value segun el endpoint de CounterAPI.
 fn parsear_total(json: &str) -> Option<u64> {
-    for clave in ["\"up_count\"", "\"count\"", "\"value\""] {
+    for clave in ["\"total\"", "\"up_count\"", "\"count\"", "\"value\""] {
         if let Some(pos) = json.find(clave) {
             let resto = &json[pos + clave.len()..];
             let resto = resto.trim_start_matches([' ', ':', '\t']);
@@ -170,13 +207,26 @@ fn consultar(subir: bool) -> Result<u64, String> {
 }
 
 fn consultar_nombre(nombre: &str, subir: bool) -> Result<u64, String> {
+    // Con servidorcito, instalaciones va por el proxy sin token.
+    if nombre == NOMBRE_CONTADOR {
+        if let Some(servidor) = url_servidor() {
+            let (ruta, post) = if subir {
+                ("/instalacion", true)
+            } else {
+                ("/instalaciones", false)
+            };
+            let json = pedir(&format!("{servidor}{ruta}"), None, post)?;
+            return parsear_total(&json)
+                .ok_or_else(|| "respuesta rara del contador".to_string());
+        }
+    }
     let (workspace, token) = credenciales().ok_or("contador sin activar")?;
     let url = if subir {
         format!("{}/{}/{}/up", base(), workspace, nombre)
     } else {
         format!("{}/{}/{}", base(), workspace, nombre)
     };
-    let json = pedir(&url, &token)?;
+    let json = pedir(&url, Some(&token), false)?;
     parsear_total(&json).ok_or_else(|| {
         if json.contains("Workspace not found") {
             "workspace del contador no existe".to_string()
@@ -279,6 +329,30 @@ fn nombre_contador_juego(semana: &str, carpeta: &str, archivo: &str) -> String {
     nombre.trim_end_matches('-').to_string()
 }
 
+// Ruta del servidorcito para un juego de la semana: solo slugs.
+fn ruta_juego(semana: &str, carpeta: &str, archivo: &str) -> String {
+    let consola = carpeta.rsplit('/').next().unwrap_or(carpeta);
+    let juego = archivo.rsplit_once('.').map(|(s, _)| s).unwrap_or(archivo);
+    format!(
+        "/juego?semana={}&consola={}&juego={}",
+        semana.to_ascii_lowercase(),
+        slug(consola),
+        slug(juego)
+    )
+}
+
+// Suma un juego semanal: por el servidorcito si hay URL, si no
+// directo a CounterAPI con contador.txt como antes.
+fn consultar_juego(semana: &str, carpeta: &str, archivo: &str) -> Result<u64, String> {
+    if let Some(servidor) = url_servidor() {
+        let url = format!("{servidor}{}", ruta_juego(semana, carpeta, archivo));
+        let json = pedir(&url, None, true)?;
+        return parsear_total(&json)
+            .ok_or_else(|| "respuesta rara del contador".to_string());
+    }
+    consultar_nombre(&nombre_contador_juego(semana, carpeta, archivo), true)
+}
+
 fn ruta_juegos_semana() -> std::path::PathBuf {
     if let Ok(ruta) = std::env::var("OXIDO_JUEGOS_SEMANA") {
         if !ruta.is_empty() {
@@ -350,8 +424,7 @@ fn enviar_juegos_pendientes() -> usize {
             quedan.push(linea); // semana en curso: se manda al terminar
             continue;
         }
-        let nombre = nombre_contador_juego(semana, carpeta, archivo);
-        match consultar_nombre(&nombre, true) {
+        match consultar_juego(semana, carpeta, archivo) {
             Ok(_) => enviados += 1,
             Err(_) => quedan.push(linea),
         }
@@ -481,6 +554,7 @@ mod pruebas {
     fn total_se_parsea() {
         assert_eq!(parsear_total(r#"{"code":"200","data":{"up_count":42,"down_count":0}}"#), Some(42));
         assert_eq!(parsear_total(r#"{"count":7}"#), Some(7));
+        assert_eq!(parsear_total(r#"{"total":9}"#), Some(9));
         assert_eq!(parsear_total(r#"{"code":"404","message":"Workspace not found"}"#), None);
         assert_eq!(parsear_total(""), None);
     }
@@ -505,6 +579,14 @@ mod pruebas {
         assert_eq!(
             nombre_contador_juego("2026-W52", "juegos/game-boy", "Pokémon Rojo.gb"),
             "juego-2026-w52-game-boy-pokemon-rojo"
+        );
+    }
+
+    #[test]
+    fn ruta_juego_solo_slugs() {
+        assert_eq!(
+            ruta_juego("2026-W52", "juegos/game-boy", "Pokémon Rojo.gb"),
+            "/juego?semana=2026-w52&consola=game-boy&juego=pokemon-rojo"
         );
     }
 

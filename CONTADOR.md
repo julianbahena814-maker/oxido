@@ -48,12 +48,20 @@ horaria. Es un conteo aproximado de qué se juega cada semana, no un
 registro de quién juega qué: no hay forma de ligar un juego a una
 persona.
 
-## Antes de publicar
+## Antes de publicar en GitHub
 
-Para que cuente en las copias de otra gente, el workspace y el token
-tienen que viajar con la app: rellenar `WORKSPACE_PUBLICADO` y
-`TOKEN_PUBLICADO` en `src/contador.rs` o enviar `contador.txt` con el
-instalador. Ojo: quien tenga el token puede inflar el número, así
-que es una cuenta aproximada de instalaciones que aceptaron contarse,
-no una auditoría. Las descargas de GitHub Releases también cuentan
-descargas sin ningún rastreo, como referencia cruzada.
+El token **no** va en el código publicado. Para que cuente en las
+copias de otra gente se despliega el servidorcito contador
+(`servidor-contador/`, un Cloudflare Worker gratis que guarda
+workspace y token como secretos) y se pone su URL en la app:
+constante `URL_SERVIDOR` en `src/contador.rs` o línea
+`contador_url=https://...` en `config.txt`. Con URL, la app suma
+instalaciones y juegos semanales por el servidorcito, sin token.
+Sin URL sigue el modo directo con `contador.txt` para la copia del
+dueño. Pasos exactos en `servidor-contador/README.md`.
+
+Es una cuenta aproximada de instalaciones, no una auditoría: quien
+conozca la URL del servidorcito puede sumar instalaciones falsas,
+pero ya no tiene el token para borrar o alterar contadores. Las
+descargas de GitHub Releases también cuentan descargas sin ningún
+rastreo, como referencia cruzada.

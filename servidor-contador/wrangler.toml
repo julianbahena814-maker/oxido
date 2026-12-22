@@ -1,0 +1,6 @@
+# Configuracion del servidorcito contador de Oxido.
+# Los secretos NO van aqui: se ponen con `wrangler secret put`.
+name = "oxido-contador"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
