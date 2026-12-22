@@ -15,6 +15,12 @@ static DATOS: OnceLock<PathBuf> = OnceLock::new();
 // trabajo, como antes.
 pub fn base() -> &'static PathBuf {
     BASE.get_or_init(|| {
+        // Base explicita (Android: carpeta de la app, via JNI).
+        if let Ok(base) = std::env::var("OXIDO_BASE") {
+            if !base.is_empty() {
+                return PathBuf::from(base);
+            }
+        }
         if let Ok(exe) = std::env::current_exe() {
             let mut dir = exe.parent().map(|p| p.to_path_buf());
             for _ in 0..5 {

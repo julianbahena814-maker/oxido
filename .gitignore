@@ -48,3 +48,10 @@ contador.txt
 # Capturas del README si van al repo
 !docs/capturas/
 !docs/capturas/*.png
+
+# Android: binarios y firma no van al repo
+android/rust/target/
+android/debug.keystore
+android/app/src/main/assets/cores/
+android/app/src/main/assets/arte/
+android/app/src/main/res/drawable/icono.png

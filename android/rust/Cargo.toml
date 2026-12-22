@@ -1,0 +1,16 @@
+[package]
+name = "oxido-android"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "oxido_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+libloading = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+jni = "0.21"
+
+[profile.release]
+opt-level = 3

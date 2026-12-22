@@ -3,6 +3,7 @@
 // y canales, y remuestrea linealmente desde la frecuencia del nucleo.
 // Si no hay dispositivo de audio, el juego corre en silencio, sin crashear.
 
+#[cfg(not(target_os = "android"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -143,6 +144,7 @@ pub fn cambiar_frecuencia_nucleo(frecuencia_nucleo: u32) {
 }
 
 // Llena la salida de cpal desde el buffer. Sin datos: silencio.
+#[cfg(not(target_os = "android"))]
 fn llenar<T: cpal::Sample + cpal::FromSample<f32>>(salida: &mut [T], canales: usize) {
     let mut guardia = bloquear();
     let Some(estado) = guardia.as_mut() else {
@@ -179,12 +181,14 @@ fn llenar<T: cpal::Sample + cpal::FromSample<f32>>(salida: &mut [T], canales: us
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn al_error(error: cpal::StreamError) {
     eprintln!("Error de sonido: {error}");
 }
 
 // Dueno del stream de cpal: vive lo que vive el juego cargado.
 pub struct Sonido {
+    #[cfg(not(target_os = "android"))]
     _stream: Option<cpal::Stream>,
 }
 
@@ -192,6 +196,14 @@ impl Sonido {
     // Abre el dispositivo por defecto. Si algo falla, avisa y el juego
     // corre en silencio. Al crear uno nuevo el buffer arranca limpio.
     pub fn nuevo(frecuencia_nucleo: u32) -> Sonido {
+        // Android: sin cpal; el buffer remuestrea a 48 kHz y la
+        // interfaz Java lo drena con tomar_i16 hacia AudioTrack.
+        #[cfg(target_os = "android")]
+        {
+            *bloquear() = Some(Estado::nuevo(frecuencia_nucleo, 48000));
+            return Sonido {};
+        }
+        #[cfg(not(target_os = "android"))]
         match abrir_stream(frecuencia_nucleo) {
             Ok(stream) => Sonido { _stream: Some(stream) },
             Err(e) => {
@@ -209,6 +221,7 @@ impl Drop for Sonido {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn abrir_stream(frecuencia_nucleo: u32) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
     let dispositivo = host
@@ -323,4 +336,28 @@ mod pruebas {
         estado.recortar();
         assert_eq!(estado.buffer.len(), estado.objetivo);
     }
+}
+
+// Drena hasta N muestras estereo i16 entrelazadas del buffer
+// (Android: AudioTrack a 48 kHz). Respeta volumen y prebuffer.
+#[allow(dead_code)]
+pub fn tomar_i16(maximo: usize) -> Vec<i16> {
+    let mut guardia = bloquear();
+    let Some(estado) = guardia.as_mut() else { return Vec::new() };
+    if !estado.arrancado {
+        if estado.buffer.len() >= estado.prebuffer {
+            estado.arrancado = true;
+        } else {
+            return Vec::new();
+        }
+    }
+    let ganancia = volumen() as f32 / 100.0;
+    let frames = (maximo / 2).min(estado.buffer.len());
+    let mut salida = Vec::with_capacity(frames * 2);
+    for _ in 0..frames {
+        let (l, r) = estado.buffer.pop_front().unwrap_or((0.0, 0.0));
+        salida.push((l * ganancia * 32767.0).clamp(-32768.0, 32767.0) as i16);
+        salida.push((r * ganancia * 32767.0).clamp(-32768.0, 32767.0) as i16);
+    }
+    salida
 }

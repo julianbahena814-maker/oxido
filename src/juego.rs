@@ -1014,7 +1014,7 @@ fn frecuencia_valida(sample_rate: f64) -> Option<u32> {
 // nucleo dibuja ahi y el frontend lee los pixeles a FRAME, igual que
 // con los nucleos por software. Solo Unix por ahora; en Windows el
 // comando se rechaza y esos nucleos quedan como estaban.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 mod hw {
     use super::*;
     use std::ffi::c_void;
@@ -1463,7 +1463,7 @@ mod hw {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), target_os = "android"))]
 #[allow(dead_code)]
 mod hw {
     pub unsafe fn set_hw_render(_data: *mut std::ffi::c_void) -> bool {
