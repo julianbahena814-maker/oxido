@@ -3715,7 +3715,7 @@ fn main() {
         let ultra = matches!(tema().estilo, Estilo::Ultra | Estilo::Gpu | Estilo::GpuClasico | Estilo::Opencode);
         if ultra {
             rect_redondeado(&mut buffer, 452, 34, 150, 34, 17, 0xff7a1a, 235);
-            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, match tema().estilo { Estilo::Gpu => "GPU", Estilo::GpuClasico => "GPU ORIGINAL", _ => "ULTRA" });
+            texto_centrado(&mut buffer, 527, 43, 2, 0xffffff, match tema().estilo { Estilo::Gpu => "GPU", Estilo::GpuClasico => "GPU ORIGINAL", Estilo::Opencode => "OPENCODE", _ => "ULTRA" });
             for dx in 118..760 {
                 let c = mezclar_color(0xff7a1a, 0xff3d7e, (dx - 118) as f32 / 642.0);
                 pixel_alpha(&mut buffer, dx, 132, c, 170);
